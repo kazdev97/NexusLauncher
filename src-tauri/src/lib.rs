@@ -19,7 +19,7 @@ use config::{Account, AccountStore, Settings};
 use serde::Serialize;
 use tauri::Emitter;
 
-fn require_access(instance_name: &str) -> Result<(), String> {
+fn require_vps_access(instance_name: &str) -> Result<(), String> {
     let store = AccountStore::load();
     if store.mode == "offline" || store.selected_id.trim().is_empty() {
         return Err("Inicia sesión con Microsoft para esta acción.".to_string());
@@ -252,7 +252,7 @@ fn instances_delete(name: String) -> Result<(), String> {
 }
 #[tauri::command]
 async fn sync_check(name: String) -> Result<sync::SyncDiff, String> {
-    require_access(&name)?;
+    require_vps_access(&name)?;
     let dir = instances::instance_path(&name);
     let meta = instances::load_meta(&dir);
     if let Some(slug) = meta.manifest_url.strip_prefix("vps://") {
@@ -269,7 +269,7 @@ async fn sync_check(name: String) -> Result<sync::SyncDiff, String> {
 
 #[tauri::command]
 async fn sync_apply(app: tauri::AppHandle, name: String) -> Result<sync::SyncResult, String> {
-    require_access(&name)?;
+    require_vps_access(&name)?;
     let dir = instances::instance_path(&name);
     let meta = instances::load_meta(&dir);
     let handle = app.clone();
@@ -293,7 +293,7 @@ async fn sync_apply(app: tauri::AppHandle, name: String) -> Result<sync::SyncRes
 
 #[tauri::command]
 fn sync_rollback(name: String, revision: String) -> Result<sync::SyncResult, String> {
-    require_access(&name)?;
+    require_vps_access(&name)?;
     let dir = instances::instance_path(&name);
     sync::rollback(&dir, &revision)
 }
@@ -411,6 +411,7 @@ async fn source_fetch(url: Option<String>) -> Result<Vec<sync::SourceInstance>, 
             github_repo: "kazdev97/Hallogeey".to_string(),
             github_path: "files".to_string(),
             github_branch: "main".to_string(),
+            icon: String::new(),
         });
     }
 
@@ -428,6 +429,7 @@ async fn source_fetch(url: Option<String>) -> Result<Vec<sync::SourceInstance>, 
             github_repo: "kazdev97/Paucalipsis-2".to_string(),
             github_path: "pack".to_string(),
             github_branch: "main".to_string(),
+            icon: String::new(),
         });
     }
 
@@ -451,6 +453,9 @@ async fn source_fetch(url: Option<String>) -> Result<Vec<sync::SourceInstance>, 
                         if let Some(lv) = v["loader_version"].as_str().filter(|s| !s.is_empty()) {
                             existing.loader_version = lv.to_string();
                         }
+                        if let Some(ic) = v["icon"].as_str().filter(|s| !s.is_empty()) {
+                            existing.icon = ic.to_string();
+                        }
                         existing.revision = format!("v{}", v["version"].as_u64().unwrap_or(1));
                     } else {
                         list.push(sync::SourceInstance {
@@ -466,6 +471,7 @@ async fn source_fetch(url: Option<String>) -> Result<Vec<sync::SourceInstance>, 
                             github_repo: String::new(),
                             github_path: String::new(),
                             github_branch: String::new(),
+                            icon: v["icon"].as_str().unwrap_or("").to_string(),
                         });
                     }
                 }
@@ -510,7 +516,7 @@ async fn source_install(
     github_branch: String,
 ) -> Result<(), String> {
     let handle = app.clone();
-    require_access(&name)?;
+    require_vps_access(&name)?;
     if let Some(slug) = manifest_url.strip_prefix("vps://") {
         return vps_instances::vps_install_instance(
             &name,
@@ -567,7 +573,7 @@ async fn install_neoforge_versions(game_version: String) -> Result<Vec<String>, 
 
 #[tauri::command]
 async fn install_instance(app: tauri::AppHandle, name: String) -> Result<String, String> {
-    require_access(&name)?;
+    require_vps_access(&name)?;
     let dir = instances::instance_path(&name);
     let _ = &app;
     installer::install_instance(&dir, &mut |_, _| {}).await

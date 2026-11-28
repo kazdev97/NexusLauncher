@@ -313,6 +313,15 @@
             <label class="span-2">Descripción (opcional)
               <input id="pub-desc" placeholder="Descripción breve de la instancia" />
             </label>
+            <div class="span-2">
+              <label style="margin-bottom:6px;">Icono de la instancia (opcional)</label>
+              <div class="pub-icon-row">
+                <div class="pub-icon-preview" id="pub-icon-preview">?</div>
+                <input type="file" id="pub-icon-file" accept="image/png,image/jpeg,image/webp" class="hidden" />
+                <button class="btn small" id="btn-pub-icon" type="button">Elegir imagen…</button>
+                <button class="btn small ghost" id="btn-pub-icon-clear" type="button">Quitar</button>
+              </div>
+            </div>
             <label>Versión de Minecraft
               <select id="pub-mc-version">
                 <option value="">Cargando versiones…</option>

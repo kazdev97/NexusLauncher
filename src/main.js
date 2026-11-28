@@ -579,6 +579,18 @@ async function loadThemeUI() {
     });
   });
 }
+function mcHeadHtml(name, uuid) {
+  const key = encodeURIComponent(name || uuid || "Steve");
+  const fallback = `https://minotar.net/helm/${encodeURIComponent(name || "Steve")}/64`;
+  return `<div class="icon has-img"><img class="mc-head-img" src="https://mc-heads.net/avatar/${key}/64" onerror="this.onerror=null;this.src='${fallback}'" alt="" /></div>`;
+}
+function instanceIconHtml(name, icon) {
+  if (icon && String(icon).trim()) {
+    return `<div class="icon has-img"><img src="${escapeHtml(icon)}" alt="" /></div>`;
+  }
+  return `<div class="icon">${escapeHtml((name || "?").charAt(0).toUpperCase())}</div>`;
+}
+
 async function loadWhitelistUI() {
   if (!wl) await loadWhitelist();
   if (!wl) return;
@@ -590,7 +602,7 @@ async function loadWhitelistUI() {
     (wl.staff || []).forEach((s) => {
       const row = document.createElement("div");
       row.className = "instance-card";
-      row.innerHTML = `<div class="icon">${escapeHtml((s.name || "?").charAt(0).toUpperCase())}</div><div class="info"><b>${escapeHtml(s.name)}</b><div class="sub">${escapeHtml(s.uuid)}</div></div><div class="actions"><button class="btn danger small" data-del>Quitar</button></div>`;
+      row.innerHTML = `${mcHeadHtml(s.name, s.uuid)}<div class="info"><b>${escapeHtml(s.name)}</b><div class="sub">${escapeHtml(s.uuid)}</div></div><div class="actions"><button class="btn danger small" data-del>Quitar</button></div>`;
       row.querySelector("[data-del]").addEventListener("click", async () => {
         try { await call("whitelist_remove_staff", { uuid: s.uuid }); await loadWhitelist(); loadWhitelistUI(); status("staff-status", "Staff eliminado."); }
         catch (e) { status("staff-status", e.message); }
@@ -607,7 +619,7 @@ async function loadWhitelistUI() {
     (wl.access || []).forEach((a) => {
       const row = document.createElement("div");
       row.className = "instance-card";
-      row.innerHTML = `<div class="icon">${escapeHtml((a.name || "?").charAt(0).toUpperCase())}</div><div class="info"><b>${escapeHtml(a.name)}</b><div class="sub">${escapeHtml(a.uuid)} · ${escapeHtml((a.instances || []).join(", ") || "*")}</div></div><div class="actions"><button class="btn danger small" data-del>Quitar</button></div>`;
+      row.innerHTML = `${mcHeadHtml(a.name, a.uuid)}<div class="info"><b>${escapeHtml(a.name)}</b><div class="sub">${escapeHtml(a.uuid)} · ${escapeHtml((a.instances || []).join(", ") || "*")}</div></div><div class="actions"><button class="btn danger small" data-del>Quitar</button></div>`;
       row.querySelector("[data-del]").addEventListener("click", async () => {
         try { await call("whitelist_remove_access", { uuid: a.uuid }); await loadWhitelist(); loadWhitelistUI(); status("wl-status", "Acceso eliminado."); }
         catch (e) { status("wl-status", e.message); }
@@ -730,6 +742,18 @@ bindAdmin();
 // ─── Publicador de instancias VPS (owner) ───
 let vpsInstancesCache = [];
 let vpsMcVersionsCache = null;
+let pubIconDataUrl = "";
+
+function setPubIconPreview(dataUrl, fallbackName) {
+  pubIconDataUrl = dataUrl || "";
+  const prev = $("pub-icon-preview");
+  if (!prev) return;
+  if (pubIconDataUrl) {
+    prev.innerHTML = `<img src="${escapeHtml(pubIconDataUrl)}" alt="" />`;
+  } else {
+    prev.textContent = (fallbackName || "?").charAt(0).toUpperCase();
+  }
+}
 
 function slugifyName(s) {
   return (s || "")
@@ -873,7 +897,7 @@ function renderVpsInstancesList() {
     const row = document.createElement("div");
     row.className = "instance-card";
     const meta = [inst.slug, inst.mc_version, inst.loader, inst.loader_version, `v${inst.version || 1}`].filter(Boolean).join(" · ");
-    row.innerHTML = `<div class="icon">${escapeHtml((inst.name || "?").charAt(0).toUpperCase())}</div><div class="info"><b>${escapeHtml(inst.name)}</b><div class="sub">${escapeHtml(meta)}</div></div><div class="actions"><button class="btn danger small" data-del-vps>Eliminar</button></div>`;
+    row.innerHTML = `${instanceIconHtml(inst.name, inst.icon)}<div class="info"><b>${escapeHtml(inst.name)}</b><div class="sub">${escapeHtml(meta)}</div></div><div class="actions"><button class="btn danger small" data-del-vps>Eliminar</button></div>`;
     row.querySelector("[data-del-vps]").addEventListener("click", async () => {
       if (!confirm(`¿Eliminar la instancia "${inst.name}" (${inst.slug}) del VPS? Esta acción borrará sus archivos del servidor.`)) return;
       try {
@@ -941,6 +965,7 @@ function bindPublisher() {
         if ($("pub-name")) $("pub-name").value = found.name || "";
         if ($("pub-slug")) $("pub-slug").value = found.slug || "";
         if ($("pub-desc")) $("pub-desc").value = found.description || "";
+        setPubIconPreview(found.icon || "", found.name || "");
         if (mcSel && found.mc_version) mcSel.value = found.mc_version;
         if (loaderSel && found.loader) loaderSel.value = found.loader;
         await loadLoaderVersionsForPublish(found.loader_version || "");
@@ -948,6 +973,7 @@ function bindPublisher() {
         if ($("pub-name")) $("pub-name").value = "";
         if ($("pub-slug")) $("pub-slug").value = "";
         if ($("pub-desc")) $("pub-desc").value = "";
+        setPubIconPreview("", "");
       }
       updatePublishSubmitLabel();
     });
@@ -981,6 +1007,36 @@ function bindPublisher() {
     document.querySelectorAll("#pub-files-list input[type=checkbox]").forEach((cb) => { cb.checked = false; });
   });
 
+  const iconFile = $("pub-icon-file");
+  const iconPickBtn = $("btn-pub-icon");
+  const iconClearBtn = $("btn-pub-icon-clear");
+  if (iconPickBtn && iconFile) iconPickBtn.addEventListener("click", () => iconFile.click());
+  if (iconClearBtn) iconClearBtn.addEventListener("click", () => {
+    if (iconFile) iconFile.value = "";
+    setPubIconPreview("", ($("pub-name") || {}).value);
+  });
+  if (iconFile) iconFile.addEventListener("change", () => {
+    const file = iconFile.files && iconFile.files[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      const img = new Image();
+      img.onload = () => {
+        const canvas = document.createElement("canvas");
+        canvas.width = 128;
+        canvas.height = 128;
+        const ctx = canvas.getContext("2d");
+        const scale = Math.max(128 / img.width, 128 / img.height);
+        const w = img.width * scale;
+        const h = img.height * scale;
+        ctx.drawImage(img, (128 - w) / 2, (128 - h) / 2, w, h);
+        setPubIconPreview(canvas.toDataURL("image/png"), ($("pub-name") || {}).value);
+      };
+      img.src = reader.result;
+    };
+    reader.readAsDataURL(file);
+  });
+
   const submitBtn = $("btn-pub-submit");
   if (submitBtn) submitBtn.addEventListener("click", async () => {
     const name = (($("pub-name") || {}).value || "").trim();
@@ -1009,6 +1065,7 @@ function bindPublisher() {
         mcVersion,
         loader,
         loaderVersion,
+        icon: pubIconDataUrl,
         files,
       });
       status("pub-status", `Instancia "${slug}" publicada (${res && res.files != null ? res.files : files.length} archivos).`);
@@ -1128,7 +1185,7 @@ function renderAvailable(list) {
       + (item.loader_version ? " · " + escapeHtml(item.loader_version) : "")
       + (item.revision ? " · rev " + escapeHtml(item.revision) : "");
     card.innerHTML = `
-      <div class="icon">${escapeHtml((item.name || "?").charAt(0).toUpperCase())}</div>
+      ${instanceIconHtml(item.name, item.icon)}
       <div class="info">
         <div class="instance-title"><b>${escapeHtml(item.name)}</b>${themeChip(item.name)}
         ${item.installed ? '<span class="badge install">instalada</span>' : ""}</div>
@@ -1252,7 +1309,7 @@ function instanceCard(inst) {
   const note = allowed ? "" : '<span class="badge outdated">sin acceso</span>';
   el.dataset.theme = detectTheme(inst.name);
   el.innerHTML = `
-    <div class="icon">${escapeHtml(inst.name.charAt(0).toUpperCase())}</div>
+    ${instanceIconHtml(inst.name, inst.icon)}
     <div class="info">
       <div class="instance-title"><b>${escapeHtml(inst.name)}</b>${themeChip(inst.name)}${badge}${note}</div>
       <div class="sub"><span>${escapeHtml(inst.loader)} ${escapeHtml(inst.game_version)}</span>
