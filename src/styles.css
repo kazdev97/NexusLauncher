@@ -2106,3 +2106,48 @@ input[type=range] {
   font-weight: 600;
   color: var(--text);
 }
+
+.mc-head-img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  border-radius: inherit;
+  image-rendering: pixelated;
+  display: block;
+}
+.icon.has-img {
+  padding: 0;
+  overflow: hidden;
+  background: transparent;
+}
+.icon.has-img img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  border-radius: inherit;
+  display: block;
+}
+.pub-icon-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.pub-icon-preview {
+  width: 46px;
+  height: 46px;
+  border-radius: 12px;
+  border: 1px solid var(--line-2);
+  background: rgba(255, 255, 255, .04);
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  font-weight: 700;
+  color: var(--muted);
+  flex: none;
+}
+.pub-icon-preview img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}

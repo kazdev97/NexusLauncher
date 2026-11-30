@@ -23,6 +23,8 @@ pub struct InstanceMeta {
     pub github_path: String,     // carpeta del pack dentro de la repo ("" = raíz)
     pub github_base_sha: String, // último HEAD aplicado (para el diff por commits)
     pub github_tracked: Vec<String>, // paths gestionados remotamente en el último sync
+    #[serde(default)]
+    pub icon: String,
 }
 
 impl Default for InstanceMeta {
@@ -45,6 +47,7 @@ impl Default for InstanceMeta {
             github_path: String::new(),
             github_base_sha: String::new(),
             github_tracked: Vec::new(),
+            icon: String::new(),
         }
     }
 }
@@ -70,6 +73,7 @@ pub struct InstanceInfo {
     pub github_repo: String,
     pub github_branch: String,
     pub github_path: String,
+    pub icon: String,
 }
 
 pub fn instance_path(name: &str) -> PathBuf {
@@ -193,6 +197,7 @@ pub fn scan_instances() -> Vec<InstanceInfo> {
                 github_repo: gh_repo,
                 github_branch: gh_branch,
                 github_path: gh_path,
+                icon: meta.icon.clone(),
             });
         }
     }

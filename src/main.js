@@ -241,13 +241,20 @@ function computeAccess() {
   if (vpsSessionState && vpsSessionState.online) {
     const role = (vpsSessionState.role || "").toLowerCase();
     if (role === "owner") { isAdmin = true; isOwner = true; return; }
-    if (role === "staff") { isAdmin = true; return; }
+    if (role === "staff") { userAccessInstances = null; return; }
+    // player: VPS da la lista de acceso
     const list = Array.isArray(vpsSessionState.access) ? vpsSessionState.access : [];
-    if (list.includes("*") || list.includes("Todas")) userAccessInstances = null;
-    else userAccessInstances = list.slice();
+    if (list.includes("*") || list.includes("Todas")) { userAccessInstances = null; return; }
+    if (list.length > 0) { userAccessInstances = list.slice(); return; }
+    // VPS es la fuente de verdad: sin acceso no se consulta la whitelist legacy.
+    userAccessInstances = [];
     return;
   }
-  if (!wl) return;
+  if (!wl) {
+    // Sin wl legacy y VPS dice player sin acceso → sin acceso
+    if (vpsSessionState && vpsSessionState.online) userAccessInstances = [];
+    return;
+  }
   const me = normUuid(currentUuid);
   if (!me) return;
   const ownerUuid = normUuid(wl.owner && (wl.owner.uuid || wl.owner));
@@ -905,7 +912,7 @@ function renderVpsInstancesList() {
         await call("vps_instance_delete", { slug: inst.slug });
         status("pub-status", `Instancia "${inst.slug}" eliminada del VPS.`);
         await loadPublishUI();
-        loadSource().catch(() => {});
+        loadSource().catch(() => { });
       } catch (e) {
         status("pub-status", "Error al eliminar: " + e.message);
       }

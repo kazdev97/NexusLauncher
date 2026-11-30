@@ -765,6 +765,22 @@ async fn whitelist_get() -> whitelist::WhitelistView {
     whitelist::sync_from_remote().await;
     whitelist::view()
 }
+async fn ensure_vps_token() -> Option<String> {
+    if let Some(t) = api::load_token() {
+        return Some(t);
+    }
+    let store = config::AccountStore::load();
+    if let Some(acc) = store.selected() {
+        if !acc.access_token.trim().is_empty() {
+            if let Ok(session) = api::login_with_microsoft(&acc.access_token).await {
+                api::save_session(&session);
+                return api::load_token();
+            }
+        }
+    }
+    None
+}
+
 #[tauri::command]
 fn whitelist_set_owner(name: String, uuid: String) -> Result<whitelist::WhitelistData, String> {
     whitelist::set_owner(name, uuid)
@@ -775,25 +791,45 @@ async fn whitelist_add_access(
     uuid: String,
     instances: Vec<String>,
 ) -> Result<whitelist::WhitelistData, String> {
-    let data = whitelist::add_access(name, uuid, instances)?;
+    let data = whitelist::add_access(name.clone(), uuid, instances.clone())?;
+    if let Some(token) = ensure_vps_token().await {
+        for inst in &instances {
+            let _ = api::whitelist_add(&token, inst, &name).await;
+        }
+    }
     let _ = whitelist::sync_to_github().await;
     Ok(data)
 }
 #[tauri::command]
 async fn whitelist_remove_access(uuid: String) -> Result<whitelist::WhitelistData, String> {
+    let old_data = whitelist::load();
+    let norm = whitelist::normalize_uuid(&uuid);
+    let target = old_data.access.iter().find(|e| whitelist::normalize_uuid(&e.uuid) == norm).cloned();
     let data = whitelist::remove_access(uuid)?;
+    if let (Some(token), Some(entry)) = (ensure_vps_token().await, target) {
+        let insts = if entry.instances.is_empty() { vec!["*".to_string()] } else { entry.instances };
+        for inst in &insts {
+            let _ = api::whitelist_remove(&token, inst, &entry.name).await;
+        }
+    }
     let _ = whitelist::sync_to_github().await;
     Ok(data)
 }
 #[tauri::command]
 async fn whitelist_add_staff(name: String, uuid: String) -> Result<whitelist::WhitelistData, String> {
-    let data = whitelist::add_staff(name, uuid)?;
+    let data = whitelist::add_staff(name.clone(), uuid.clone())?;
+    if let Some(token) = ensure_vps_token().await {
+        let _ = api::staff_add(&token, &name, &uuid).await;
+    }
     let _ = whitelist::sync_to_github().await;
     Ok(data)
 }
 #[tauri::command]
 async fn whitelist_remove_staff(uuid: String) -> Result<whitelist::WhitelistData, String> {
-    let data = whitelist::remove_staff(uuid)?;
+    let data = whitelist::remove_staff(uuid.clone())?;
+    if let Some(token) = ensure_vps_token().await {
+        let _ = api::staff_remove(&token, &uuid).await;
+    }
     let _ = whitelist::sync_to_github().await;
     Ok(data)
 }

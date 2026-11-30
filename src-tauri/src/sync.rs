@@ -47,6 +47,8 @@ pub struct SourceInstance {
     #[serde(default)]
     pub github_repo: String,
     #[serde(default)]
+    pub icon: String,
+    #[serde(default)]
     pub github_path: String,
     #[serde(default)]
     pub github_branch: String,

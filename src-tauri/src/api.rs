@@ -216,6 +216,7 @@ pub async fn instance_upsert(
     mc_version: &str,
     loader: &str,
     loader_version: &str,
+    icon: &str,
 ) -> Result<(), String> {
     let res = client()
         .post(format!("{}/instances", API_BASE))
@@ -227,6 +228,7 @@ pub async fn instance_upsert(
             "mc_version": mc_version,
             "loader": loader,
             "loader_version": loader_version,
+            "icon": icon,
         }))
         .send()
         .await

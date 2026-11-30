@@ -1,5 +1,5 @@
 {
-  "version": "0.1.6beta",
-  "notes": "Revision 0.1.6beta: integracion completa con el VPS (login Microsoft a JWT, whitelist y staff centralizados, publicador de instancias con versiones dinamicas y sincronizacion VPS -> launcher).",
+  "version": "0.1.8",
+  "notes": "Revision 0.1.8: staff con acceso a todas las instancias sin Administracion; whitelist y permisos sincronizados con el VPS.",
   "url": "https://raw.githubusercontent.com/kazdev97/NexusLauncher/main/builds/nexuslauncher.exe"
 }

@@ -61,6 +61,7 @@ pub async fn vps_instance_publish(
     mc_version: String,
     loader: String,
     loader_version: String,
+    icon: Option<String>,
     files: Vec<String>,
 ) -> Result<serde_json::Value, String> {
     if files.is_empty() {
@@ -75,6 +76,7 @@ pub async fn vps_instance_publish(
         &mc_version,
         &loader,
         &loader_version,
+        icon.as_deref().unwrap_or(""),
     )
     .await?;
 
@@ -206,6 +208,9 @@ pub async fn vps_apply_dir(
 
     let mut meta = crate::instances::load_meta(dir);
     meta.server_version = format!("v{version}");
+    if let Some(ic) = manifest["icon"].as_str().filter(|s| !s.is_empty()) {
+        meta.icon = ic.to_string();
+    }
     let _ = crate::instances::save_meta(dir, &meta);
 
     on_progress(100, "Sincronización completada".to_string());
