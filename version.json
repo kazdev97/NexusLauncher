@@ -1,5 +1,5 @@
 {
-  "version": "0.1.8p",
-  "notes": "Revision 0.1.8p: staff con acceso a todas las instancias sin Administracion; whitelist y permisos sincronizados con el VPS.",
+  "version": "0.1.9p",
+  "notes": "Revision 0.1.9p: API migrada a AWS EC2 (https://3-18-18-173.sslip.io) con fallback automatico; tunel Altare retirado.",
   "url": "https://raw.githubusercontent.com/kazdev97/NexusLauncher/main/builds/nexuslauncher.exe"
 }

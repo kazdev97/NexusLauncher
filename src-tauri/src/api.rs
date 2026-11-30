@@ -4,7 +4,39 @@ use crate::whitelist::StaffEntry;
 use reqwest::header::{HeaderMap, HeaderValue, AUTHORIZATION};
 use serde::{Deserialize, Serialize};
 
-pub const API_BASE: &str = "https://t-eje4myb6.go.altare.global";
+/// Base principal de la API (AWS EC2 con Caddy + Let's Encrypt).
+pub const API_BASE: &str = "https://3-18-18-173.sslip.io";
+/// Respaldo: mismo EIP servido por otro resolver de wildcard DNS.
+pub const API_FALLBACK_BASE: &str = "https://3.18.18.173.nip.io";
+
+static ACTIVE_BASE: std::sync::OnceLock<&'static str> = std::sync::OnceLock::new();
+
+fn active_base() -> &'static str {
+    *ACTIVE_BASE.get().unwrap_or(&API_BASE)
+}
+
+fn probe_client() -> reqwest::Client {
+    reqwest::Client::builder()
+        .timeout(std::time::Duration::from_secs(6))
+        .build()
+        .unwrap_or_default()
+}
+
+/// Elige la primera base que responde /health y la cachea para el resto de la sesion.
+async fn ensure_base() {
+    if ACTIVE_BASE.get().is_some() {
+        return;
+    }
+    for base in [API_BASE, API_FALLBACK_BASE] {
+        if let Ok(res) = probe_client().get(format!("{}/health", base)).send().await {
+            if res.status().is_success() {
+                let _ = ACTIVE_BASE.set(base);
+                return;
+            }
+        }
+    }
+    let _ = ACTIVE_BASE.set(API_BASE);
+}
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
 pub struct ApiSession {
@@ -42,8 +74,10 @@ fn authed(token: &str) -> HeaderMap {
 
 /// Intercambia el access token de Minecraft por una sesion JWT del VPS.
 pub async fn login_with_microsoft(mc_access_token: &str) -> Result<ApiSession, String> {
+    ensure_base().await;
+
     let res = client()
-        .post(format!("{}/auth/microsoft", API_BASE))
+        .post(format!("{}/auth/microsoft", active_base()))
         .json(&serde_json::json!({ "access_token": mc_access_token }))
         .send()
         .await
@@ -58,8 +92,10 @@ pub async fn login_with_microsoft(mc_access_token: &str) -> Result<ApiSession, S
 
 /// Revalida la sesion guardada y devuelve rol/accesos actualizados.
 pub async fn me(token: &str) -> Result<ApiSession, String> {
+    ensure_base().await;
+
     let res = client()
-        .get(format!("{}/me", API_BASE))
+        .get(format!("{}/me", active_base()))
         .headers(authed(token))
         .send()
         .await
@@ -87,6 +123,7 @@ pub fn save_session(session: &ApiSession) {
     let mut s = Settings::load();
     s.api_token = session.token.clone();
     s.api_role = session.role.clone();
+    s.api_access = session.access.clone();
     let _ = s.save();
 }
 
@@ -94,6 +131,7 @@ pub fn clear_session() {
     let mut s = Settings::load();
     s.api_token = String::new();
     s.api_role = String::new();
+    s.api_access = Vec::new();
     let _ = s.save();
 }
 
@@ -101,9 +139,15 @@ pub fn cached_role() -> String {
     Settings::load().api_role
 }
 
+pub fn cached_access() -> Vec<String> {
+    Settings::load().api_access
+}
+
 pub async fn whitelist_get(token: &str) -> Result<serde_json::Value, String> {
+    ensure_base().await;
+
     let res = client()
-        .get(format!("{}/whitelist", API_BASE))
+        .get(format!("{}/whitelist", active_base()))
         .headers(authed(token))
         .send()
         .await
@@ -115,8 +159,10 @@ pub async fn whitelist_get(token: &str) -> Result<serde_json::Value, String> {
 }
 
 pub async fn whitelist_add(token: &str, instance: &str, name: &str) -> Result<(), String> {
+    ensure_base().await;
+
     let res = client()
-        .post(format!("{}/whitelist", API_BASE))
+        .post(format!("{}/whitelist", active_base()))
         .headers(authed(token))
         .json(&serde_json::json!({ "instance": instance, "name": name }))
         .send()
@@ -129,8 +175,10 @@ pub async fn whitelist_add(token: &str, instance: &str, name: &str) -> Result<()
 }
 
 pub async fn whitelist_remove(token: &str, instance: &str, name: &str) -> Result<(), String> {
+    ensure_base().await;
+
     let res = client()
-        .delete(format!("{}/whitelist", API_BASE))
+        .delete(format!("{}/whitelist", active_base()))
         .headers(authed(token))
         .json(&serde_json::json!({ "instance": instance, "name": name }))
         .send()
@@ -143,8 +191,10 @@ pub async fn whitelist_remove(token: &str, instance: &str, name: &str) -> Result
 }
 
 pub async fn staff_list(token: &str) -> Result<Vec<StaffEntry>, String> {
+    ensure_base().await;
+
     let res = client()
-        .get(format!("{}/staff", API_BASE))
+        .get(format!("{}/staff", active_base()))
         .headers(authed(token))
         .send()
         .await
@@ -168,8 +218,10 @@ pub async fn staff_list(token: &str) -> Result<Vec<StaffEntry>, String> {
 }
 
 pub async fn staff_add(token: &str, name: &str, uuid: &str) -> Result<(), String> {
+    ensure_base().await;
+
     let res = client()
-        .post(format!("{}/staff", API_BASE))
+        .post(format!("{}/staff", active_base()))
         .headers(authed(token))
         .json(&serde_json::json!({ "name": name, "uuid": uuid }))
         .send()
@@ -182,8 +234,10 @@ pub async fn staff_add(token: &str, name: &str, uuid: &str) -> Result<(), String
 }
 
 pub async fn staff_remove(token: &str, uuid: &str) -> Result<(), String> {
+    ensure_base().await;
+
     let res = client()
-        .delete(format!("{}/staff", API_BASE))
+        .delete(format!("{}/staff", active_base()))
         .headers(authed(token))
         .json(&serde_json::json!({ "uuid": uuid }))
         .send()
@@ -196,8 +250,10 @@ pub async fn staff_remove(token: &str, uuid: &str) -> Result<(), String> {
 }
 
 pub async fn instances_list(token: &str) -> Result<serde_json::Value, String> {
+    ensure_base().await;
+
     let res = client()
-        .get(format!("{}/instances", API_BASE))
+        .get(format!("{}/instances", active_base()))
         .headers(authed(token))
         .send()
         .await
@@ -218,8 +274,10 @@ pub async fn instance_upsert(
     loader_version: &str,
     icon: &str,
 ) -> Result<(), String> {
+    ensure_base().await;
+
     let res = client()
-        .post(format!("{}/instances", API_BASE))
+        .post(format!("{}/instances", active_base()))
         .headers(authed(token))
         .json(&serde_json::json!({
             "name": name,
@@ -240,8 +298,10 @@ pub async fn instance_upsert(
 }
 
 pub async fn instance_delete(token: &str, slug: &str) -> Result<(), String> {
+    ensure_base().await;
+
     let res = client()
-        .delete(format!("{}/instances", API_BASE))
+        .delete(format!("{}/instances", active_base()))
         .headers(authed(token))
         .json(&serde_json::json!({ "slug": slug }))
         .send()
@@ -258,8 +318,10 @@ pub async fn instance_publish(
     slug: &str,
     files: Vec<serde_json::Value>,
 ) -> Result<serde_json::Value, String> {
+    ensure_base().await;
+
     let res = client()
-        .post(format!("{}/instances/publish", API_BASE))
+        .post(format!("{}/instances/publish", active_base()))
         .headers(authed(token))
         .json(&serde_json::json!({ "slug": slug, "files": files }))
         .send()
@@ -272,8 +334,10 @@ pub async fn instance_publish(
 }
 
 pub async fn instance_manifest(token: &str, slug: &str) -> Result<serde_json::Value, String> {
+    ensure_base().await;
+
     let res = client()
-        .get(format!("{}/instances/manifest/{}", API_BASE, slug))
+        .get(format!("{}/instances/manifest/{}", active_base(), slug))
         .headers(authed(token))
         .send()
         .await
@@ -285,13 +349,15 @@ pub async fn instance_manifest(token: &str, slug: &str) -> Result<serde_json::Va
 }
 
 pub async fn instance_download_file(token: &str, slug: &str, rel_path: &str) -> Result<Vec<u8>, String> {
+    ensure_base().await;
+
     let encoded = rel_path
         .split('/')
         .map(|seg| percent_encoding::utf8_percent_encode(seg, percent_encoding::NON_ALPHANUMERIC).to_string())
         .collect::<Vec<_>>()
         .join("/");
     let res = client()
-        .get(format!("{}/instances/file/{}/{}", API_BASE, slug, encoded))
+        .get(format!("{}/instances/file/{}/{}", active_base(), slug, encoded))
         .headers(authed(token))
         .send()
         .await
