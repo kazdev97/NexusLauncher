@@ -9,7 +9,6 @@ pub const DEFAULT_SOURCE_URL: &str =
 
 pub const OFFICIAL_SOURCE_URLS: &[&str] = &[
     "https://raw.githubusercontent.com/kazdev97/Hallogeey/main/index.json",
-    "https://raw.githubusercontent.com/kazdev97/Paucalipsis-2/main/index.json",
 ];
 
 fn candidate_dirs() -> Vec<PathBuf> {

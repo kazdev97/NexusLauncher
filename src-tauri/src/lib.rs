@@ -392,7 +392,7 @@ async fn source_fetch(url: Option<String>) -> Result<Vec<sync::SourceInstance>, 
         }
     }
 
-    // Asegurar que las 2 instancias oficiales siempre estén disponibles aunque falle GitHub
+    // Asegurar que la instancia oficial siempre esté disponible aunque falle GitHub
     let has_navigay = list.iter().any(|s| {
         let n = normalize(&s.name);
         n == "navigay" || n == "hallogeey"
@@ -410,24 +410,6 @@ async fn source_fetch(url: Option<String>) -> Result<Vec<sync::SourceInstance>, 
             installed: false,
             github_repo: "kazdev97/Hallogeey".to_string(),
             github_path: "files".to_string(),
-            github_branch: "main".to_string(),
-            icon: String::new(),
-        });
-    }
-
-    if !list.iter().any(|s| normalize(&s.name).contains("paucalipsis")) {
-        list.push(sync::SourceInstance {
-            id: "paucalipsis-2".to_string(),
-            name: "Paucalipsis 2".to_string(),
-            description: "Modpack de Paucalipsis 2".to_string(),
-            game_version: "1.20.1".to_string(),
-            loader: "forge".to_string(),
-            loader_version: "47.4.10".to_string(),
-            manifest_url: String::new(),
-            revision: "latest".to_string(),
-            installed: false,
-            github_repo: "kazdev97/Paucalipsis-2".to_string(),
-            github_path: "pack".to_string(),
             github_branch: "main".to_string(),
             icon: String::new(),
         });
@@ -488,10 +470,6 @@ async fn source_fetch(url: Option<String>) -> Result<Vec<sync::SourceInstance>, 
             if s.github_branch.trim().is_empty() { s.github_branch = "main".to_string(); }
             if s.github_path.trim().is_empty() { s.github_path = "files".to_string(); }
             if s.manifest_url.trim().is_empty() { s.manifest_url = "https://raw.githubusercontent.com/kazdev97/Hallogeey/main/manifest.json".to_string(); }
-        } else if norm.contains("paucalipsis") {
-            if s.github_repo.trim().is_empty() { s.github_repo = "kazdev97/Paucalipsis-2".to_string(); }
-            if s.github_branch.trim().is_empty() { s.github_branch = "main".to_string(); }
-            if s.github_path.trim().is_empty() { s.github_path = "pack".to_string(); }
         }
         let key = normalize(&s.name);
         s.installed = installed.iter().any(|n| {

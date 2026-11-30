@@ -1,5 +1,5 @@
 {
-  "version": "0.1.9p",
-  "notes": "Revision 0.1.9p: API migrada a AWS EC2 (https://3-18-18-173.sslip.io) con fallback automatico; tunel Altare retirado.",
+  "version": "0.1.10p",
+  "notes": "Revision 0.1.10p: se retira la instancia Paucalipsis 2 del launcher.",
   "url": "https://raw.githubusercontent.com/kazdev97/NexusLauncher/main/builds/nexuslauncher.exe"
 }

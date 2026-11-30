@@ -26,7 +26,6 @@ const demoVersions = [
 const demoSettings = { ram_mb: 4096, max_ram_mb: 0, java_path_override: "", streamer_mode: true, close_launcher_after_launch: false, game_res_width: 0, game_res_height: 0, fullscreen: false, last_username: "", source_url: "https://raw.githubusercontent.com/kazdev97/Hallogeey/main/index.json", auto_update: true };
 const demoSource = [
   { id: "navigay", name: "NaviGay", description: "Pack oficial Ataplaygame", game_version: "1.21.11", loader: "fabric", loader_version: "0.19.5", manifest_url: "https://raw.githubusercontent.com/kazdev97/Hallogeey/main/manifest.json", revision: "2026110646847165", installed: false, github_repo: "kazdev97/Hallogeey", github_path: "files", github_branch: "main" },
-  { id: "paucalipsis-2", name: "Paucalipsis 2", description: "Modpack de Paucalipsis 2", game_version: "1.20.1", loader: "forge", loader_version: "47.4.10", manifest_url: "", revision: "latest", installed: false, github_repo: "kazdev97/Paucalipsis-2", github_path: "pack", github_branch: "main" },
 ];
 const demoDiff = { revision: "20260914T120000Z", up_to_date: false, missing: ["mods/jei-1.21.4.jar", "config/server.properties"], different: ["mods/usefulmod.jar"], extra: ["mods/lag_fix.jar", "config/old_setting.toml"], change_count: 5, has_archive: true };
 const demoSyncResult = { applied_revision: "20260914T120000Z", replaced: ["mods/usefulmod.jar"], downloaded: ["mods/jei-1.21.4.jar", "config/server.properties"], removed: ["mods/lag_fix.jar"], backup_dir: "C:\\Documentos\\NexusLauncher\\instancias\\Server de Kaz\\backups\\20260914T120000Z", errors: [] };
@@ -491,7 +490,7 @@ function detectTheme(name) {
   if (map[name]) return map[name];
   const n = (name || "").toLowerCase();
   if (n.includes("ataplay") || n.includes("hallogeey") || n.includes("navigay")) return "ataplay";
-  if (n.includes("paula") || n.includes("paucalipsis")) return "paula";
+  if (n.includes("paula")) return "paula";
   return "cyber";
 }
 function themeChip(name) {
@@ -716,15 +715,6 @@ function bindAdmin() {
     if (!parts.includes("NaviGay")) {
       const filtered = parts.filter((s) => s !== "*");
       filtered.push("NaviGay");
-      wlInput.value = filtered.join(", ");
-    }
-  });
-  const wlPickPau = $("btn-wl-pick-paucalipsis");
-  if (wlPickPau && wlInput) wlPickPau.addEventListener("click", () => {
-    const parts = (wlInput.value || "").split(",").map((s) => s.trim()).filter(Boolean);
-    if (!parts.includes("Paucalipsis-2")) {
-      const filtered = parts.filter((s) => s !== "*");
-      filtered.push("Paucalipsis-2");
       wlInput.value = filtered.join(", ");
     }
   });
