@@ -1,5 +1,5 @@
 {
-  "version": "0.1.8beta",
-  "notes": "Revision 0.1.8beta: staff con acceso a todas las instancias sin Administracion; whitelist y permisos sincronizados con el VPS.",
+  "version": "0.1.8p",
+  "notes": "Revision 0.1.8p: staff con acceso a todas las instancias sin Administracion; whitelist y permisos sincronizados con el VPS.",
   "url": "https://raw.githubusercontent.com/kazdev97/NexusLauncher/main/builds/nexuslauncher.exe"
 }

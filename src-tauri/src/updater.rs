@@ -25,25 +25,40 @@ struct RemoteMeta {
     #[serde(default)]
     url: String,
 }
-/// Compara versiones como "0.1.2", "0.1.2r", "0.1.2-r" o "0.1.4beta".
-/// Los guiones se ignoran para que "0.1.2-r" == "0.1.2r" (evita bucle de
-/// actualización). El sufijo se ordena por revisión: sin sufijo < "r" < "beta"/"b".
+/// Compara versiones como "0.1.2", "0.1.2-alpha", "0.1.2beta", "0.1.2p1" o "0.1.2release".
+/// Los guiones se ignoran para que "0.1.2-p" == "0.1.2p" (evita bucle de
+/// actualización). Los dígitos tras la letra forman parte del sufijo.
+/// Orden: sin sufijo < alpha < beta < p < p1..p9 < release/r.
 pub fn version_gt(a: &str, b: &str) -> bool {
     fn parse(s: &str) -> (Vec<i64>, String) {
         let norm = s.trim().to_lowercase().replace(['-', '_', ' '], "");
-        let nums = norm
-            .split(|c: char| !c.is_ascii_digit())
+        let split_at = norm
+            .find(|c: char| c.is_ascii_alphabetic())
+            .unwrap_or(norm.len());
+        let nums = norm[..split_at]
+            .split('.')
             .filter_map(|p| p.parse().ok())
             .collect();
-        let suffix = norm.chars().filter(|c| c.is_ascii_alphabetic()).collect();
+        let suffix = norm[split_at..].to_string();
         (nums, suffix)
     }
     fn rank(suffix: &str) -> u8 {
         match suffix {
             "" => 0,
-            "r" => 1,
+            "a" | "alpha" => 1,
             "b" | "beta" => 2,
-            _ => 3,
+            "p" => 3,
+            "r" | "release" => 13,
+            _ => {
+                if let Some(n) = suffix.strip_prefix('p') {
+                    if let Ok(k) = n.parse::<u8>() {
+                        if (1..=9).contains(&k) {
+                            return 3 + k;
+                        }
+                    }
+                }
+                3
+            }
         }
     }
     let (an, asuf) = parse(a);
@@ -243,17 +258,25 @@ mod tests {
     use super::version_gt;
 
     #[test]
-    fn revision_is_newer_than_plain_but_not_repeated() {
-        assert!(version_gt("0.1.2r", "0.1.2"));
-        assert!(version_gt("0.1.2-r", "0.1.2"));
-        assert!(!version_gt("0.1.2-r", "0.1.2r"));
-        assert!(!version_gt("0.1.2r", "0.1.2-r"));
-        assert!(version_gt("0.1.3", "0.1.2r"));
-        assert!(!version_gt("0.1.2", "0.1.2r"));
-        assert!(version_gt("0.1.4beta", "0.1.4r"));
-        assert!(version_gt("0.1.4-beta", "0.1.4r"));
-        assert!(version_gt("0.1.4b", "0.1.4r"));
-        assert!(!version_gt("0.1.4r", "0.1.4beta"));
-        assert!(!version_gt("0.1.4beta", "0.1.4-beta"));
+    fn stage_order_is_alpha_beta_p_release() {
+        assert!(version_gt("0.1.2-alpha", "0.1.2"));
+        assert!(version_gt("0.1.2a", "0.1.2"));
+        assert!(version_gt("0.1.2beta", "0.1.2alpha"));
+        assert!(version_gt("0.1.2b", "0.1.2-alpha"));
+        assert!(version_gt("0.1.2p", "0.1.2beta"));
+        assert!(version_gt("0.1.2p1", "0.1.2p"));
+        assert!(version_gt("0.1.2p9", "0.1.2p8"));
+        assert!(version_gt("0.1.2release", "0.1.2p9"));
+        assert!(version_gt("0.1.2r", "0.1.2p9"));
+
+        assert!(!version_gt("0.1.2alpha", "0.1.2beta"));
+        assert!(!version_gt("0.1.2beta", "0.1.2p"));
+        assert!(!version_gt("0.1.2p", "0.1.2release"));
+        assert!(!version_gt("0.1.2p1", "0.1.2p1"));
+        assert!(!version_gt("0.1.2-release", "0.1.2release"));
+        assert!(!version_gt("0.1.2p", "0.1.2-p"));
+        assert!(!version_gt("0.1.2", "0.1.2alpha"));
+
+        assert!(version_gt("0.1.3", "0.1.2release"));
     }
 }
