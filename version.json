@@ -1,5 +1,5 @@
 {
-  "version": "0.1.12p",
-  "notes": "Revision 0.1.12p: la sesion del VPS se renueva sola con el refresh token de Microsoft; ya no hace falta volver a iniciar sesion tras la migracion.",
+  "version": "0.1.12p1",
+  "notes": "Revision 0.1.12p1: aviso EXPERIMENTAL en el modo antilag, salto automatico a la consola al jugar con animacion y badge Jugando, y texto de acceso total mas claro.",
   "url": "https://raw.githubusercontent.com/kazdev97/NexusLauncher/main/builds/nexuslauncher.exe"
 }

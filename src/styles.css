@@ -1229,6 +1229,33 @@ code {
   box-shadow: inset 0 0 0 1px rgba(237, 199, 123, .17)
 }
 
+.exp-tag {
+  display: inline-block;
+  color: #ff4d4f;
+  background: rgba(255, 77, 79, .08);
+  box-shadow: inset 0 0 0 1px rgba(255, 77, 79, .45);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: .08em;
+  line-height: 1;
+  padding: 3px 7px;
+  border-radius: 999px;
+  margin-left: 8px;
+  vertical-align: 2px
+}
+
+.badge.playing {
+  background: rgba(61, 220, 132, .12);
+  color: #3ddc84;
+  box-shadow: inset 0 0 0 1px rgba(61, 220, 132, .35)
+}
+
+.badge.launching {
+  background: rgba(255, 193, 7, .12);
+  color: #ffc107;
+  box-shadow: inset 0 0 0 1px rgba(255, 193, 7, .35)
+}
+
 .theme-chip {
   background: rgba(255, 255, 255, .05);
   color: var(--muted)

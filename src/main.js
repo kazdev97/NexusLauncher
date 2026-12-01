@@ -8,6 +8,7 @@ let wl = null;
 let currentUuid = "";
 let isAdmin = false;
 let isOwner = false;
+let isStaff = false;
 let userAccessInstances = null; // null = todas, [] = ninguna, array = lista
 let gateReady = false;
 const demoInstances = [
@@ -104,6 +105,40 @@ function appendLog(line, stream) {
   if (wasAtBottom) pre.scrollTop = pre.scrollHeight;
 }
 
+function showConsolePage() {
+  const btn = document.querySelector('.nav-item[data-page="console"]');
+  if (btn && !btn.classList.contains("active")) btn.click();
+}
+
+function renderConsole() {
+  const pre = $("console");
+  pre.textContent = consoleBuf.join("\n") + "\n";
+  pre.scrollTop = pre.scrollHeight;
+}
+
+function startLaunchAnim(name) {
+  stopLaunchAnim();
+  const base = "Abriendo Minecraft (" + name + ")";
+  consoleBuf.push(base);
+  launchLineIndex = consoleBuf.length - 1;
+  renderConsole();
+  let frame = 0;
+  launchAnimTimer = setInterval(() => {
+    if (launchLineIndex < 0 || launchLineIndex >= consoleBuf.length) { stopLaunchAnim(); return; }
+    consoleBuf[launchLineIndex] = base + LAUNCH_FRAMES[frame++ % LAUNCH_FRAMES.length];
+    renderConsole();
+  }, 300);
+}
+
+function stopLaunchAnim() {
+  if (launchAnimTimer) { clearInterval(launchAnimTimer); launchAnimTimer = null; }
+  if (launchLineIndex >= 0 && launchLineIndex < consoleBuf.length) {
+    consoleBuf[launchLineIndex] = "Abriendo Minecraft...";
+    launchLineIndex = -1;
+    renderConsole();
+  }
+}
+
 function copyConsole() {
   const text = $("console").textContent;
   const done = () => status("game-state", "Consola copiada al portapapeles.");
@@ -158,7 +193,14 @@ document.querySelectorAll(".nav-item").forEach((btn) => {
         loadSource();
       });
     }
-    if (btn.dataset.page === "admin") { loadWhitelistUI(); loadPublishUI(); }
+    if (btn.dataset.page === "admin") {
+      if (!isOwner) {
+        status("game-state", "Acceso exclusivo para el Propietario.");
+        return;
+      }
+      loadWhitelistUI();
+      loadPublishUI();
+    }
     if (btn.dataset.page === "settings") { loadSettings(); setupRam(); fillRollbackForm(); loadAntilag(); }
     call("discord_set_page", { page: btn.dataset.page }).catch(() => { });
   });
@@ -231,16 +273,29 @@ async function loadWhitelist() {
   }
   computeAccess();
   updateAccessUI();
-  if (isAdmin) loadWhitelistUI();
+  if (isOwner) loadWhitelistUI();
 }
 function computeAccess() {
   isAdmin = false;
   isOwner = false;
+  isStaff = false;
   userAccessInstances = null;
   if (vpsSessionState && vpsSessionState.online) {
     const role = (vpsSessionState.role || "").toLowerCase();
-    if (role === "owner") { isAdmin = true; isOwner = true; return; }
-    if (role === "staff") { userAccessInstances = null; return; }
+    if (role === "owner") {
+      isAdmin = true;
+      isOwner = true;
+      isStaff = true;
+      userAccessInstances = null;
+      return;
+    }
+    if (role === "staff") {
+      isAdmin = false;
+      isOwner = false;
+      isStaff = true;
+      userAccessInstances = null; // Staff tiene acceso a todas las instancias (verlas e instalarlas)
+      return;
+    }
     // player: VPS da la lista de acceso
     const list = Array.isArray(vpsSessionState.access) ? vpsSessionState.access : [];
     if (list.includes("*") || list.includes("Todas")) { userAccessInstances = null; return; }
@@ -250,17 +305,28 @@ function computeAccess() {
     return;
   }
   if (!wl) {
-    // Sin wl legacy y VPS dice player sin acceso → sin acceso
     if (vpsSessionState && vpsSessionState.online) userAccessInstances = [];
     return;
   }
   const me = normUuid(currentUuid);
   if (!me) return;
   const ownerUuid = normUuid(wl.owner && (wl.owner.uuid || wl.owner));
-  if (ownerUuid && me === ownerUuid) { isAdmin = true; isOwner = true; return; }
+  if (ownerUuid && me === ownerUuid) {
+    isAdmin = true;
+    isOwner = true;
+    isStaff = true;
+    userAccessInstances = null;
+    return;
+  }
   const staff = wl.staff || [];
   for (const s of staff) {
-    if (normUuid(s.uuid) === me) { isAdmin = true; return; }
+    if (normUuid(s.uuid) === me) {
+      isAdmin = false;
+      isOwner = false;
+      isStaff = true;
+      userAccessInstances = null;
+      return;
+    }
   }
   const acc = wl.access || [];
   for (const a of acc) {
@@ -274,7 +340,7 @@ function computeAccess() {
   userAccessInstances = [];
 }
 function canAccessInstance(name) {
-  if (isAdmin) return true;
+  if (isOwner || isStaff) return true;
   if (userAccessInstances === null) return true;
   if (!userAccessInstances.length) return false;
   if (userAccessInstances.includes("*")) return true;
@@ -287,9 +353,10 @@ function canAccessInstance(name) {
   });
 }
 function updateAccessUI() {
+  // Solo el owner tiene acceso a la pestaña Admin
   const navAdmin = $("nav-admin");
-  if (navAdmin) navAdmin.classList.toggle("hidden", !isAdmin);
-  // Publicar y guardar token son solo del propietario.
+  if (navAdmin) navAdmin.classList.toggle("hidden", !isOwner);
+  // Publicar instancias es exclusivo del propietario
   const cardPublish = $("publisher-card");
   if (cardPublish) cardPublish.classList.toggle("hidden", !isOwner);
   const badge = $("access-badge");
@@ -297,12 +364,12 @@ function updateAccessUI() {
     if (!currentUuid) badge.classList.add("hidden");
     else {
       badge.classList.remove("hidden");
-      badge.textContent = isAdmin ? "ADMIN" : (userAccessInstances === null ? "ACCESO TOTAL" : (userAccessInstances.length ? "WHITELIST: " + userAccessInstances.length : "SIN ACCESO"));
+      badge.textContent = isOwner ? "OWNER" : (isStaff ? "STAFF" : (userAccessInstances === null ? "Acceso a todas las instancias" : (userAccessInstances.length ? "WHITELIST: " + userAccessInstances.length : "SIN ACCESO")));
     }
   }
   const noAccess = $("no-access");
   if (noAccess) {
-    const show = !!currentUuid && !isAdmin && userAccessInstances !== null && userAccessInstances.length === 0;
+    const show = !!currentUuid && !isOwner && !isStaff && userAccessInstances !== null && userAccessInstances.length === 0;
     noAccess.classList.toggle("hidden", !show);
     const uuidEl = $("no-access-uuid");
     if (uuidEl && show) uuidEl.textContent = currentUuid;
@@ -502,6 +569,10 @@ function themeChip(name) {
 // Usuarios normales: forzado por su acceso. Staff: selector manual + automático.
 let activeInstanceTheme = "";
 let playingInstance = "";
+let launchingInstance = "";
+let launchAnimTimer = null;
+let launchLineIndex = -1;
+const LAUNCH_FRAMES = ["", ".", "..", "..."];
 
 function getStaffThemePref() {
   return localStorage.getItem("nexus_staff_theme") || "auto";
@@ -511,7 +582,7 @@ function setStaffThemePref(v) {
 }
 
 function userOnlyHasAtaplayAccess() {
-  if (isAdmin) return false;
+  if (isOwner || isStaff) return false;
   if (userAccessInstances === null) return false; // null = acceso a todas (*)
   if (!Array.isArray(userAccessInstances) || userAccessInstances.length === 0) return false;
   const allowedThemes = [...new Set(userAccessInstances.map((n) => detectTheme(n)))];
@@ -526,8 +597,8 @@ function decideLauncherTheme() {
     if (playTheme && playTheme !== "cyber") return playTheme;
   }
 
-  // 2. Si es staff / admin:
-  if (isAdmin) {
+  // 2. Si es staff / owner:
+  if (isOwner || isStaff) {
     const pref = getStaffThemePref();
     if (pref && pref !== "auto") return pref;
     return "cyber";
@@ -550,7 +621,7 @@ function applyLauncherTheme() {
   const t = decideLauncherTheme();
   document.body.dataset.launcherTheme = t;
   const sel = $("launcher-theme-select");
-  if (sel) sel.value = isAdmin ? getStaffThemePref() : "auto";
+  if (sel) sel.value = (isOwner || isStaff) ? getStaffThemePref() : "auto";
   return t;
 }
 function setActiveInstance(inst) {
@@ -639,7 +710,7 @@ async function loadWhitelistUI() {
 function bindAdmin() {
   const syncAllBtn = $("btn-sync-all");
   if (syncAllBtn) syncAllBtn.addEventListener("click", async () => {
-    if (!isAdmin) { status("sync-all-status", "Solo staff."); return; }
+    if (!isOwner && !isStaff) { status("sync-all-status", "Solo staff."); return; }
     status("sync-all-status", "Sincronizando todas las instancias...");
     try {
       const res = await call("auto_sync_apply", {});
@@ -649,7 +720,7 @@ function bindAdmin() {
   });
   const checkAllBtn = $("btn-check-all");
   if (checkAllBtn) checkAllBtn.addEventListener("click", async () => {
-    if (!isAdmin) { status("sync-all-status", "Solo staff."); return; }
+    if (!isOwner && !isStaff) { status("sync-all-status", "Solo staff."); return; }
     status("sync-all-status", "Comprobando actualizaciones...");
     try {
       const states = await call("auto_sync_check", {}) || [];
@@ -1089,14 +1160,15 @@ async function loadInstances() {
   }
   const list = $("instances-list");
   const count = $("installed-count");
-  if (count) count.textContent = String(instances.length).padStart(2, "0");
+  const visible = (instances || []).filter((inst) => canAccessInstance(inst.name));
+  if (count) count.textContent = String(visible.length).padStart(2, "0");
   list.innerHTML = "";
-  if (instances.length === 0) {
+  if (visible.length === 0) {
     list.innerHTML = `<div class="empty-state">${uiIcon("library")}<div><b>Tu biblioteca está esperando</b><p>Instala una de las experiencias disponibles abajo para empezar a jugar.</p></div></div>`;
     return;
   }
-  instances.forEach((inst) => list.appendChild(instanceCard(inst)));
-  if (!isAdmin && userAccessInstances !== null && userAccessInstances.length === 0) {
+  visible.forEach((inst) => list.appendChild(instanceCard(inst)));
+  if (!isOwner && !isStaff && userAccessInstances !== null && userAccessInstances.length === 0) {
     const p = document.createElement("p");
     p.className = "muted";
     p.textContent = "No tienes acceso a ninguna instancia. Contacta con el staff.";
@@ -1167,13 +1239,15 @@ function renderSourceStatus(msg) {
 function renderAvailable(list) {
   const el = $("available-list");
   const count = $("available-count");
-  if (count) count.textContent = String(list.length).padStart(2, "0");
+  // Filtrar instancias segun permisos: Owner y Staff ven todo; usuarios solo ven las autorizadas
+  const visible = (list || []).filter((item) => canAccessInstance(item.name));
+  if (count) count.textContent = String(visible.length).padStart(2, "0");
   el.innerHTML = "";
-  if (list.length === 0) {
-    el.innerHTML = `<div class="empty-state compact">${uiIcon("download")}<p>No hay instancias publicadas todavía.</p></div>`;
+  if (visible.length === 0) {
+    el.innerHTML = `<div class="empty-state compact">${uiIcon("download")}<p>No hay instancias disponibles para tu cuenta.</p></div>`;
     return;
   }
-  list.forEach((item) => {
+  visible.forEach((item) => {
     const card = document.createElement("div");
     card.className = "instance-card available-card";
     card.dataset.theme = detectTheme(item.name);
@@ -1302,13 +1376,17 @@ function instanceCard(inst) {
   el.className = "instance-card installed-card";
   const badge = inst.installed ? "" : '<span class="badge outdated">pendiente de instalar</span>';
   const allowed = canAccessInstance(inst.name);
+  const busy = launchingInstance === inst.name || playingInstance === inst.name;
   const dis = allowed ? "" : "disabled";
   const note = allowed ? "" : '<span class="badge outdated">sin acceso</span>';
+  const stateBadge = playingInstance === inst.name
+    ? '<span class="badge playing">Jugando</span>'
+    : (launchingInstance === inst.name ? '<span class="badge launching">Abriendo…</span>' : "");
   el.dataset.theme = detectTheme(inst.name);
   el.innerHTML = `
     ${instanceIconHtml(inst.name, inst.icon)}
     <div class="info">
-      <div class="instance-title"><b>${escapeHtml(inst.name)}</b>${themeChip(inst.name)}${badge}${note}</div>
+      <div class="instance-title"><b>${escapeHtml(inst.name)}</b>${themeChip(inst.name)}${badge}${note}${stateBadge}</div>
       <div class="sub"><span>${escapeHtml(inst.loader)} ${escapeHtml(inst.game_version)}</span>
         ${inst.loader_version ? `<span>· ${escapeHtml(inst.loader_version)}</span>` : ""}
         <span>· ${inst.manifest_url ? "sincronización activa" : "instalación local"}</span>
@@ -1319,7 +1397,7 @@ function instanceCard(inst) {
       ${inst.installed ? `
         <button class="btn ghost small" data-act="check" ${dis}>${uiIcon("refresh")}<span>Actualizar</span></button>
         <button class="btn danger icon-btn" data-act="delete" ${dis} title="Eliminar instancia" aria-label="Eliminar ${escapeHtml(inst.name)}">${uiIcon("trash")}</button>
-        <button class="btn primary launch-btn" data-act="launch" ${dis}>${uiIcon("play")}<span>Jugar</span></button>
+        <button class="btn primary launch-btn" data-act="launch" ${dis || busy ? "disabled" : ""}>${uiIcon("play")}<span>${playingInstance === inst.name ? "Jugando" : (launchingInstance === inst.name ? "Abriendo…" : "Jugar")}</span></button>
       ` : `
         <button class="btn danger icon-btn" data-act="delete" ${dis} title="Eliminar instancia" aria-label="Eliminar ${escapeHtml(inst.name)}">${uiIcon("trash")}</button>
         <button class="btn primary launch-btn" data-act="install" ${dis}>${uiIcon("download")}<span>Instalar</span></button>
@@ -1661,7 +1739,12 @@ $("btn-rollback").addEventListener("click", async () => {
 async function launchInstance(inst) {
   if (!currentUuid) { status("game-state", "Debes iniciar sesión con Microsoft para jugar."); showGate("Debes iniciar sesión con Microsoft para jugar."); return; }
   if (!canAccessInstance(inst.name)) { status("game-state", "No tienes acceso a esta instancia."); status("instances-status", `No tienes acceso a '${inst.name}'. Contacta con el staff.`); return; }
+  if (launchingInstance) { status("game-state", "Ya se está abriendo Minecraft…"); return; }
   setActiveInstance(inst);
+  launchingInstance = inst.name;
+  showConsolePage();
+  startLaunchAnim(inst.name);
+  status("game-state", "Abriendo Minecraft…");
   const t = decideLauncherTheme();
   const settings = await call("settings_get", {}).catch(() => null) || {};
   let javaPath = (settings.java_path_override || "").trim();
@@ -1671,6 +1754,9 @@ async function launchInstance(inst) {
       const j = await call("java_resolve", { name: inst.name });
       javaPath = j.path;
     } catch (e) {
+      launchingInstance = "";
+      stopLaunchAnim();
+      appendLog("No se pudo obtener Java: " + e.message, "stderr");
       status("game-state", "No se pudo obtener Java: " + e.message);
       return;
     }
@@ -1690,7 +1776,9 @@ async function launchInstance(inst) {
   status("game-state", `Lanzando '${inst.name}' · Tema ${THEME_LABELS[t]}...`);
   try {
     const pid = await call("launch_game", { name: inst.name, javaPath });
+    launchingInstance = "";
     playingInstance = inst.name;
+    stopLaunchAnim();
     applyLauncherTheme();
     status("game-state", `Juego lanzado (PID ${pid}). Tema ${THEME_LABELS[decideLauncherTheme()]}.`);
     if (DEMO) {
@@ -1707,7 +1795,10 @@ async function launchInstance(inst) {
       lines.forEach((l, i) => setTimeout(() => appendLog(l, null), i * 350));
     }
   } catch (e) {
+    launchingInstance = "";
     playingInstance = "";
+    stopLaunchAnim();
+    appendLog("Error al lanzar: " + e.message, "stderr");
     applyLauncherTheme();
     status("game-state", "Error al lanzar: " + e.message);
     refreshLogin();
@@ -1723,9 +1814,12 @@ $("btn-launch").addEventListener("click", async () => {
 $("btn-kill").addEventListener("click", async () => {
   try {
     await call("launch_kill", {});
+    launchingInstance = "";
     playingInstance = "";
+    stopLaunchAnim();
     applyLauncherTheme();
     status("game-state", "Juego detenido.");
+    if ($("page-instances").classList.contains("active")) loadInstances();
   }
   catch (e) { status("game-state", e.message); }
 });
@@ -1733,18 +1827,26 @@ $("btn-kill").addEventListener("click", async () => {
 consoleBuf.push("— consola vacía —");
 $("console").textContent = "— consola vacía —\n";
 EVENT.listen("launch/line", (data) => {
+  stopLaunchAnim();
   appendLog(data.payload.line, data.payload.stream);
 });
 EVENT.listen("launch/exit", () => {
+  launchingInstance = "";
   playingInstance = "";
+  stopLaunchAnim();
   applyLauncherTheme();
   appendLog("— el juego terminó —", null);
   status("game-state", "El juego terminó.");
+  if ($("page-instances").classList.contains("active")) loadInstances();
 });
 EVENT.listen("launch/error", (data) => {
+  launchingInstance = "";
   playingInstance = "";
+  stopLaunchAnim();
   applyLauncherTheme();
+  appendLog(data.payload, "stderr");
   status("game-state", data.payload);
+  if ($("page-instances").classList.contains("active")) loadInstances();
 });
 EVENT.listen("sync/status", (data) => status("instances-status", data.payload));
 EVENT.listen("sync/progress", (data) => setInstallProgress(data.payload.percent || 0, data.payload.status || ""));
@@ -1788,15 +1890,6 @@ function initTheme() {
   } catch (_) { }
 }
 
-const themeToggle = $("theme-toggle");
-if (themeToggle) {
-  themeToggle.addEventListener("click", () => {
-    const isDark = document.body.classList.toggle("dark");
-    try {
-      localStorage.setItem("nexus_theme", isDark ? "dark" : "light");
-    } catch (_) { }
-  });
-}
 function showUpdatePopup(latestVersion) {
   document.querySelectorAll(".modal-backdrop").forEach((m) => m.remove());
   const backdrop = document.createElement("div");
