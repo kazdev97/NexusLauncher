@@ -63,6 +63,45 @@ fn require_owner() -> Result<(), String> {
     }
     Ok(())
 }
+
+fn normalize_instance_key(name: &str) -> String {
+    name.to_lowercase()
+        .chars()
+        .filter(|c| c.is_alphanumeric())
+        .collect()
+}
+
+/// NaviGay vivia en GitHub. Si una instalacion antigua conserva github_repo,
+/// sync_check sigue usando GitHub porque ese campo tiene prioridad sobre
+/// manifest_url. Reescribir la meta una sola vez la pasa a vps://navigay.
+fn migrate_legacy_instance_sources() {
+    let Ok(entries) = std::fs::read_dir(config::instances_dir()) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        if !entry.path().is_dir() {
+            continue;
+        }
+        let dir = entry.path();
+        let mut meta = instances::load_meta(&dir);
+        let repo = meta.github_repo.trim().to_lowercase();
+        let manifest = meta.manifest_url.to_lowercase();
+        let key = normalize_instance_key(&meta.name);
+        let legacy = repo == "kazdev97/hallogeey"
+            || (manifest.contains("kazdev97/hallogeey")
+                && (key == "navigay" || key == "hallogeey"));
+        if !legacy {
+            continue;
+        }
+        meta.manifest_url = "vps://navigay".to_string();
+        meta.github_repo.clear();
+        meta.github_branch.clear();
+        meta.github_path.clear();
+        meta.github_base_sha.clear();
+        meta.github_tracked.clear();
+        let _ = instances::save_meta(&dir, &meta);
+    }
+}
 #[derive(Clone, Serialize)]
 pub struct ProgressMsg {
     pub percent: u32,
@@ -253,6 +292,7 @@ fn instances_delete(name: String) -> Result<(), String> {
 #[tauri::command]
 async fn sync_check(name: String) -> Result<sync::SyncDiff, String> {
     require_vps_access(&name)?;
+    migrate_legacy_instance_sources();
     let dir = instances::instance_path(&name);
     let meta = instances::load_meta(&dir);
     if let Some(slug) = meta.manifest_url.strip_prefix("vps://") {
@@ -270,6 +310,7 @@ async fn sync_check(name: String) -> Result<sync::SyncDiff, String> {
 #[tauri::command]
 async fn sync_apply(app: tauri::AppHandle, name: String) -> Result<sync::SyncResult, String> {
     require_vps_access(&name)?;
+    migrate_legacy_instance_sources();
     let dir = instances::instance_path(&name);
     let meta = instances::load_meta(&dir);
     let handle = app.clone();
@@ -304,6 +345,7 @@ fn sync_list_backups(name: String) -> Vec<String> {
 }
 #[tauri::command]
 async fn auto_sync_check() -> Result<Vec<sync::InstanceUpdateState>, String> {
+    migrate_legacy_instance_sources();
     sync::auto_check_all().await
 }
 
@@ -347,6 +389,7 @@ fn pack_whitepaper() -> String {
 }
 #[tauri::command]
 async fn source_fetch(url: Option<String>) -> Result<Vec<sync::SourceInstance>, String> {
+    migrate_legacy_instance_sources();
     let installed: Vec<String> = instances::scan_instances()
         .into_iter()
         .map(|i| i.name)
@@ -370,6 +413,7 @@ async fn source_fetch(url: Option<String>) -> Result<Vec<sync::SourceInstance>, 
     let trimmed_cfg = configured_url.trim();
     if !trimmed_cfg.is_empty()
         && !trimmed_cfg.contains("Nexusmodpacks")
+        && !trimmed_cfg.to_lowercase().contains("hallogeey")
         && !urls.iter().any(|u| u.eq_ignore_ascii_case(trimmed_cfg))
     {
         urls.push(trimmed_cfg.to_string());
@@ -392,29 +436,6 @@ async fn source_fetch(url: Option<String>) -> Result<Vec<sync::SourceInstance>, 
         }
     }
 
-    // Asegurar que la instancia oficial siempre esté disponible aunque falle GitHub
-    let has_navigay = list.iter().any(|s| {
-        let n = normalize(&s.name);
-        n == "navigay" || n == "hallogeey"
-    });
-    if !has_navigay {
-        list.push(sync::SourceInstance {
-            id: "navigay".to_string(),
-            name: "NaviGay".to_string(),
-            description: "Pack oficial Ataplaygame".to_string(),
-            game_version: "1.21.11".to_string(),
-            loader: "fabric".to_string(),
-            loader_version: "0.19.5".to_string(),
-            manifest_url: "https://raw.githubusercontent.com/kazdev97/Hallogeey/main/manifest.json".to_string(),
-            revision: "2026110646847165".to_string(),
-            installed: false,
-            github_repo: "kazdev97/Hallogeey".to_string(),
-            github_path: "files".to_string(),
-            github_branch: "main".to_string(),
-            icon: String::new(),
-        });
-    }
-
     // Incorporar instancias publicadas en el VPS si hay sesión activa
     if let Some(token) = api::load_token() {
         if let Ok(vps_val) = api::instances_list(&token).await {
@@ -426,6 +447,9 @@ async fn source_fetch(url: Option<String>) -> Result<Vec<sync::SourceInstance>, 
                     let key = normalize(&name);
                     if let Some(existing) = list.iter_mut().find(|item| normalize(&item.name) == key) {
                         existing.manifest_url = format!("vps://{slug}");
+                        existing.github_repo.clear();
+                        existing.github_branch.clear();
+                        existing.github_path.clear();
                         if let Some(mc) = v["mc_version"].as_str().filter(|s| !s.is_empty()) {
                             existing.game_version = mc.to_string();
                         }
@@ -461,16 +485,8 @@ async fn source_fetch(url: Option<String>) -> Result<Vec<sync::SourceInstance>, 
         }
     }
 
-    // Completar rutas de sincronización en caso de venir vacías en el índice y renombrar a NaviGay
+    // Marcar qué instancias del catalogo ya están instaladas
     for s in list.iter_mut() {
-        let norm = normalize(&s.name);
-        if norm == "hallogeey" || norm == "navigay" {
-            s.name = "NaviGay".to_string();
-            if s.github_repo.trim().is_empty() { s.github_repo = "kazdev97/Hallogeey".to_string(); }
-            if s.github_branch.trim().is_empty() { s.github_branch = "main".to_string(); }
-            if s.github_path.trim().is_empty() { s.github_path = "files".to_string(); }
-            if s.manifest_url.trim().is_empty() { s.manifest_url = "https://raw.githubusercontent.com/kazdev97/Hallogeey/main/manifest.json".to_string(); }
-        }
         let key = normalize(&s.name);
         s.installed = installed.iter().any(|n| {
             let nk = normalize(n);

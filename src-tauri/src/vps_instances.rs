@@ -207,6 +207,12 @@ pub async fn vps_apply_dir(
     }
 
     let mut meta = crate::instances::load_meta(dir);
+    meta.manifest_url = format!("vps://{slug}");
+    meta.github_repo.clear();
+    meta.github_branch.clear();
+    meta.github_path.clear();
+    meta.github_base_sha.clear();
+    meta.github_tracked.clear();
     meta.server_version = format!("v{version}");
     if let Some(ic) = manifest["icon"].as_str().filter(|s| !s.is_empty()) {
         meta.icon = ic.to_string();

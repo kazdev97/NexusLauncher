@@ -1,5 +1,5 @@
 {
-  "version": "0.1.10p",
-  "notes": "Revision 0.1.10p: se retira la instancia Paucalipsis 2 del launcher.",
+  "version": "0.1.11p",
+  "notes": "Revision 0.1.11p: NaviGay se instala y actualiza desde el VPS; se elimina la fuente GitHub.",
   "url": "https://raw.githubusercontent.com/kazdev97/NexusLauncher/main/builds/nexuslauncher.exe"
 }

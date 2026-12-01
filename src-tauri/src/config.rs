@@ -4,12 +4,11 @@ use std::path::{Path, PathBuf};
 pub const APP_NAME: &str = "NexusLauncher";
 pub const INSTANCE_META_FILE: &str = "kazu_instance.json";
 pub const DEFAULT_RESOURCE_PACKS: &[&str] = &[];
-pub const DEFAULT_SOURCE_URL: &str =
-    "https://raw.githubusercontent.com/kazdev97/Hallogeey/main/index.json";
+// Las instancias oficiales se publican en la API del VPS. Ya no hay una
+// fuente GitHub: NaviGay se instala y actualiza con vps://navigay.
+pub const DEFAULT_SOURCE_URL: &str = "";
 
-pub const OFFICIAL_SOURCE_URLS: &[&str] = &[
-    "https://raw.githubusercontent.com/kazdev97/Hallogeey/main/index.json",
-];
+pub const OFFICIAL_SOURCE_URLS: &[&str] = &[];
 
 fn candidate_dirs() -> Vec<PathBuf> {
     let mut candidates: Vec<PathBuf> = Vec::new();
