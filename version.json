@@ -1,5 +1,5 @@
 {
-  "version": "0.1.11p",
-  "notes": "Revision 0.1.11p: NaviGay se instala y actualiza desde el VPS; se elimina la fuente GitHub.",
+  "version": "0.1.12p",
+  "notes": "Revision 0.1.12p: la sesion del VPS se renueva sola con el refresh token de Microsoft; ya no hace falta volver a iniciar sesion tras la migracion.",
   "url": "https://raw.githubusercontent.com/kazdev97/NexusLauncher/main/builds/nexuslauncher.exe"
 }

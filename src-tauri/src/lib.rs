@@ -75,7 +75,11 @@ fn normalize_instance_key(name: &str) -> String {
 /// sync_check sigue usando GitHub porque ese campo tiene prioridad sobre
 /// manifest_url. Reescribir la meta una sola vez la pasa a vps://navigay.
 fn migrate_legacy_instance_sources() {
-    let Ok(entries) = std::fs::read_dir(config::instances_dir()) else {
+    migrate_legacy_instance_sources_in(&config::instances_dir());
+}
+
+fn migrate_legacy_instance_sources_in(root: &std::path::Path) {
+    let Ok(entries) = std::fs::read_dir(root) else {
         return;
     };
     for entry in entries.flatten() {
@@ -100,6 +104,56 @@ fn migrate_legacy_instance_sources() {
         meta.github_base_sha.clear();
         meta.github_tracked.clear();
         let _ = instances::save_meta(&dir, &meta);
+    }
+}
+
+#[cfg(test)]
+mod legacy_migration_tests {
+    use super::*;
+
+    #[test]
+    fn rewrites_legacy_hallogeey_meta_to_vps() {
+        let root = std::env::temp_dir().join(format!("nexus-legacy-{}", std::process::id()));
+        let dir = root.join("NaviGay");
+        let mut meta = instances::InstanceMeta::default();
+        meta.name = "NaviGay".to_string();
+        meta.github_repo = "kazdev97/hallogeey".to_string();
+        meta.github_branch = "main".to_string();
+        meta.github_path = "files".to_string();
+        meta.github_base_sha = "abc".to_string();
+        meta.github_tracked = vec!["mods/a.jar".to_string()];
+        meta.manifest_url =
+            "https://raw.githubusercontent.com/kazdev97/Hallogeey/main/manifest.json".to_string();
+        instances::save_meta(&dir, &meta).unwrap();
+        migrate_legacy_instance_sources_in(&root);
+        let out = instances::load_meta(&dir);
+        assert_eq!(out.manifest_url, "vps://navigay");
+        assert!(out.github_repo.is_empty());
+        assert!(out.github_branch.is_empty());
+        assert!(out.github_path.is_empty());
+        assert!(out.github_base_sha.is_empty());
+        assert!(out.github_tracked.is_empty());
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn leaves_other_instances_untouched() {
+        let root = std::env::temp_dir().join(format!("nexus-legacy-other-{}", std::process::id()));
+        let dir = root.join("OtherPack");
+        let mut meta = instances::InstanceMeta::default();
+        meta.name = "OtherPack".to_string();
+        meta.github_repo = "someone/other".to_string();
+        meta.manifest_url =
+            "https://raw.githubusercontent.com/kazdev97/Hallogeey/main/manifest.json".to_string();
+        instances::save_meta(&dir, &meta).unwrap();
+        migrate_legacy_instance_sources_in(&root);
+        let out = instances::load_meta(&dir);
+        assert_eq!(out.github_repo, "someone/other");
+        assert_eq!(
+            out.manifest_url,
+            "https://raw.githubusercontent.com/kazdev97/Hallogeey/main/manifest.json"
+        );
+        let _ = std::fs::remove_dir_all(&root);
     }
 }
 #[derive(Clone, Serialize)]
@@ -390,6 +444,13 @@ fn pack_whitepaper() -> String {
 #[tauri::command]
 async fn source_fetch(url: Option<String>) -> Result<Vec<sync::SourceInstance>, String> {
     migrate_legacy_instance_sources();
+    if api::load_token().is_none() {
+        if let Some(fresh) = auth::refresh_selected_account().await {
+            if let Ok(session) = api::login_with_microsoft(&fresh.access_token).await {
+                api::save_session(&session);
+            }
+        }
+    }
     let installed: Vec<String> = instances::scan_instances()
         .into_iter()
         .map(|i| i.name)
@@ -941,6 +1002,19 @@ async fn vps_role() -> Result<serde_json::Value, String> {
     if let Some(acc) = store.selected() {
         if !acc.access_token.trim().is_empty() {
             if let Ok(session) = api::login_with_microsoft(&acc.access_token).await {
+                api::save_session(&session);
+                return Ok(serde_json::json!({
+                    "online": true,
+                    "role": session.role,
+                    "access": session.access,
+                    "uuid": session.uuid,
+                    "name": session.name,
+                }));
+            }
+        }
+        // El access token de Minecraft caduca; recuperar con el refresh token.
+        if let Some(fresh) = auth::refresh_selected_account().await {
+            if let Ok(session) = api::login_with_microsoft(&fresh.access_token).await {
                 api::save_session(&session);
                 return Ok(serde_json::json!({
                     "online": true,

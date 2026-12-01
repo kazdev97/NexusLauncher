@@ -342,3 +342,17 @@ pub async fn start_login_flow(_app: tauri::AppHandle) -> Result<Account, String>
     }
     Ok(account)
 }
+
+/// Renueva el access token de Microsoft con el refresh token guardado. Sirve
+/// para recuperar la sesion del VPS sin obligar al usuario a volver a entrar.
+pub async fn refresh_selected_account() -> Option<Account> {
+    let selected = crate::config::AccountStore::load().selected().cloned()?;
+    if selected.refresh_token.trim().is_empty() {
+        return None;
+    }
+    let (account, _) = refresh_token(CLIENT_ID, &selected.refresh_token).await.ok()?;
+    let mut store = crate::config::AccountStore::load();
+    store.upsert(account.clone());
+    let _ = store.save();
+    Some(account)
+}
