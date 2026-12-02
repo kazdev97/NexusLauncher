@@ -10,6 +10,8 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 pub const DISCORD_CLIENT_ID: &str = "1553302286309134397";
 pub const DISCORD_APP_ICON_URL: &str =
     "https://cdn.discordapp.com/app-icons/1553302286309134397/44bd09416dc7c58f2f241ddbc92a989c.png";
+pub const DISCORD_LAUNCHER_ASSET: &str = "nxlauncher";
+pub const DISCORD_NAVIGAY_ASSET: &str = "navigay";
 pub const DISCORD_PAUCALIPSIS_ASSET: &str = "paucalipsi2";
 
 fn log_discord(msg: &str) {
@@ -168,6 +170,17 @@ fn ensure_connected(client: &mut Option<DiscordIpcClient>) -> bool {
     true
 }
 
+fn asset_for_instance(instance_name: &str) -> &'static str {
+    let name = instance_name.to_lowercase();
+    if name.contains("paucalipsis") {
+        DISCORD_PAUCALIPSIS_ASSET
+    } else if name.contains("navigay") || name.contains("hallogeey") {
+        DISCORD_NAVIGAY_ASSET
+    } else {
+        DISCORD_LAUNCHER_ASSET
+    }
+}
+
 fn apply_action(client: &mut Option<DiscordIpcClient>, action: &DiscordAction) {
     if !ensure_connected(client) {
         return;
@@ -188,7 +201,7 @@ fn apply_action(client: &mut Option<DiscordIpcClient>, action: &DiscordAction) {
                 _ => ("Listo para jugar", "En el menú principal"),
             };
             let assets = activity::Assets::new()
-                .large_image(DISCORD_APP_ICON_URL)
+                .large_image(DISCORD_LAUNCHER_ASSET)
                 .large_text("NexusLauncher");
 
             let act = activity::Activity::new()
@@ -225,11 +238,7 @@ fn apply_action(client: &mut Option<DiscordIpcClient>, action: &DiscordAction) {
                 }
             };
             let details_text = format!("Minecraft {} · {}", game_version, loader_display);
-            let image_key = if instance_name.to_lowercase().contains("paucalipsis") {
-                DISCORD_PAUCALIPSIS_ASSET
-            } else {
-                DISCORD_APP_ICON_URL
-            };
+            let image_key = asset_for_instance(instance_name);
 
             let assets = activity::Assets::new()
                 .large_image(image_key)
@@ -324,5 +333,18 @@ pub fn set_enabled(enabled: bool) {
         if let Some(tx) = &mgr.sender {
             let _ = tx.send(DiscordAction::SetEnabled(enabled));
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn discord_asset_follows_playing_instance() {
+        assert_eq!(asset_for_instance("NaviGay"), DISCORD_NAVIGAY_ASSET);
+        assert_eq!(asset_for_instance("hallogeey"), DISCORD_NAVIGAY_ASSET);
+        assert_eq!(asset_for_instance("Paucalipsis 2"), DISCORD_PAUCALIPSIS_ASSET);
+        assert_eq!(asset_for_instance("Otro pack"), DISCORD_LAUNCHER_ASSET);
     }
 }

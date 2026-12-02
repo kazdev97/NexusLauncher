@@ -1,5 +1,5 @@
 {
-  "version": "0.1.12p1",
-  "notes": "Revision 0.1.12p1: aviso EXPERIMENTAL en el modo antilag, salto automatico a la consola al jugar con animacion y badge Jugando, y texto de acceso total mas claro.",
+  "version": "0.1.12p2",
+  "notes": "Revision 0.1.12p2: imagen de Discord nxlauncher por defecto y navigay al jugar NaviGay.",
   "url": "https://raw.githubusercontent.com/kazdev97/NexusLauncher/main/builds/nexuslauncher.exe"
 }
