@@ -1,5 +1,5 @@
 {
-  "version": "0.1.12p3",
-  "notes": "Revision 0.1.12p3: descargas del pack por CloudFront con sincronizacion en paralelo, doble owner (Soy_Kaz e ylstae) y boton de sincronizar whitelist con GitHub eliminado.",
+  "version": "0.1.12p4",
+  "notes": "Revision 0.1.12p4: whitelist y staff leidos de la base de datos del VPS, sincronizacion automatica de instancias vps:// y eliminacion completa de GitHub para whitelist y staff.",
   "url": "https://raw.githubusercontent.com/kazdev97/NexusLauncher/main/builds/nexuslauncher.exe"
 }

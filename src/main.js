@@ -79,7 +79,6 @@ function demoCall(cmd) {
     instance_set_github_repo: () => undefined,
     instance_publish: () => "demo0000000000000000000000000000000",
     publisher_publish: () => "demo0000000000000000000000000000000",
-    whitelist_sync_github: () => "Whitelist sincronizada en GitHub (modo demo).",
     update_log: () => "(registro no disponible en modo demo)",
     auth_start: () => demoAccount,
   };
@@ -696,10 +695,15 @@ async function loadWhitelistUI() {
     (wl.access || []).forEach((a) => {
       const row = document.createElement("div");
       row.className = "instance-card";
-      row.innerHTML = `${mcHeadHtml(a.name, a.uuid)}<div class="info"><b>${escapeHtml(a.name)}</b><div class="sub">${escapeHtml(a.uuid)} · ${escapeHtml((a.instances || []).join(", ") || "*")}</div></div><div class="actions"><button class="btn danger small" data-del>Quitar</button></div>`;
+      const instsLabel = (a.instances || []).join(", ") || "*";
+      const uuidLabel = a.uuid || "sin UUID";
+      row.innerHTML = `${mcHeadHtml(a.name, a.uuid)}<div class="info"><b>${escapeHtml(a.name)}</b><div class="sub">${escapeHtml(uuidLabel)} · ${escapeHtml(instsLabel)}</div></div><div class="actions"><button class="btn danger small" data-del>Quitar</button></div>`;
       row.querySelector("[data-del]").addEventListener("click", async () => {
-        try { await call("whitelist_remove_access", { uuid: a.uuid }); await loadWhitelist(); loadWhitelistUI(); status("wl-status", "Acceso eliminado."); }
-        catch (e) { status("wl-status", e.message); }
+        try {
+          const insts = (a.instances && a.instances.length) ? a.instances : ["*"];
+          for (const inst of insts) await call("vps_whitelist_remove", { instance: inst, name: a.name });
+          await loadWhitelist(); loadWhitelistUI(); status("wl-status", "Acceso eliminado.");
+        } catch (e) { status("wl-status", e.message); }
       });
       accList.appendChild(row);
     });

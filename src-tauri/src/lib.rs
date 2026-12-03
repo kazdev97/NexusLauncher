@@ -817,8 +817,58 @@ fn discord_set_page(page: String) -> Result<(), String> {
 }
 #[tauri::command]
 async fn whitelist_get() -> whitelist::WhitelistView {
-    whitelist::sync_from_remote().await;
-    whitelist::view()
+    let mut view = whitelist::view();
+    if let Some(token) = ensure_vps_token().await {
+        // El staff sale de la DB del VPS (solo el owner puede listarlo).
+        if let Ok(staff) = api::staff_list(&token).await {
+            view.staff = staff;
+        }
+        // La whitelist tambien: filas (instance, name) de la DB.
+        if let Ok(v) = api::whitelist_get(&token).await {
+            let local = view.access.clone();
+            let mut rows: Vec<(String, String)> = Vec::new();
+            if let Some(arr) = v.get("whitelist").and_then(|w| w.as_array()) {
+                for row in arr {
+                    let name = row
+                        .get("name")
+                        .and_then(|n| n.as_str())
+                        .unwrap_or("")
+                        .trim()
+                        .to_string();
+                    if name.is_empty() {
+                        continue;
+                    }
+                    let inst = row
+                        .get("instance")
+                        .and_then(|i| i.as_str())
+                        .unwrap_or("*")
+                        .to_string();
+                    rows.push((name, inst));
+                }
+            }
+            let mut merged: Vec<whitelist::WhitelistEntry> = Vec::new();
+            for (name, inst) in rows {
+                if let Some(entry) = merged.iter_mut().find(|e| e.name.eq_ignore_ascii_case(&name)) {
+                    if !entry.instances.contains(&inst) {
+                        entry.instances.push(inst);
+                    }
+                } else {
+                    let uuid = local
+                        .iter()
+                        .find(|e| e.name.eq_ignore_ascii_case(&name))
+                        .map(|e| e.uuid.clone())
+                        .unwrap_or_default();
+                    merged.push(whitelist::WhitelistEntry {
+                        name,
+                        uuid,
+                        instances: vec![inst],
+                    });
+                }
+            }
+            view.access = merged;
+        }
+    }
+    view
 }
 async fn ensure_vps_token() -> Option<String> {
     if let Some(t) = api::load_token() {
@@ -852,7 +902,6 @@ async fn whitelist_add_access(
             let _ = api::whitelist_add(&token, inst, &name).await;
         }
     }
-    let _ = whitelist::sync_to_github().await;
     Ok(data)
 }
 #[tauri::command]
@@ -867,7 +916,6 @@ async fn whitelist_remove_access(uuid: String) -> Result<whitelist::WhitelistDat
             let _ = api::whitelist_remove(&token, inst, &entry.name).await;
         }
     }
-    let _ = whitelist::sync_to_github().await;
     Ok(data)
 }
 #[tauri::command]
@@ -876,7 +924,6 @@ async fn whitelist_add_staff(name: String, uuid: String) -> Result<whitelist::Wh
     if let Some(token) = ensure_vps_token().await {
         let _ = api::staff_add(&token, &name, &uuid).await;
     }
-    let _ = whitelist::sync_to_github().await;
     Ok(data)
 }
 #[tauri::command]
@@ -885,12 +932,7 @@ async fn whitelist_remove_staff(uuid: String) -> Result<whitelist::WhitelistData
     if let Some(token) = ensure_vps_token().await {
         let _ = api::staff_remove(&token, &uuid).await;
     }
-    let _ = whitelist::sync_to_github().await;
     Ok(data)
-}
-#[tauri::command]
-async fn whitelist_sync_github() -> Result<String, String> {
-    whitelist::sync_to_github().await
 }
 #[tauri::command]
 fn open_url(url: String) -> Result<(), String> {
@@ -1175,7 +1217,6 @@ pub fn run() {
             whitelist_remove_access,
             whitelist_add_staff,
             whitelist_remove_staff,
-            whitelist_sync_github,
             uuid_lookup,
             set_window_mode,
             vps_role,

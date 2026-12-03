@@ -1312,7 +1312,9 @@ pub async fn auto_check_all() -> Result<Vec<InstanceUpdateState>, String> {
         let name = inst.name;
         let dir = crate::instances::instance_path(&name);
         let meta = crate::instances::load_meta(&dir);
-        let diff = if !meta.github_repo.trim().is_empty() {
+        let diff = if let Some(slug) = meta.manifest_url.strip_prefix("vps://") {
+            crate::vps_instances::vps_check_dir(&dir, slug).await
+        } else if !meta.github_repo.trim().is_empty() {
             git_check_dir(&dir, &meta).await
         } else if !meta.manifest_url.trim().is_empty() {
             check_updates(&dir, &meta.manifest_url).await
@@ -1365,7 +1367,9 @@ pub async fn auto_sync_all(
         on_status(format!("Actualizando '{}'...", st.name));
         let dir = crate::instances::instance_path(&st.name);
         let meta = crate::instances::load_meta(&dir);
-        let res = if !meta.github_repo.trim().is_empty() {
+        let res = if let Some(slug) = meta.manifest_url.strip_prefix("vps://") {
+            crate::vps_instances::vps_apply_dir(&dir, slug, on_status, &mut |_, _| {}).await
+        } else if !meta.github_repo.trim().is_empty() {
             git_apply_dir(&dir, on_status, &mut |_, _| {}).await
         } else {
             apply_updates(&dir, &meta.manifest_url, on_status).await
