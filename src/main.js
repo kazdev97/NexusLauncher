@@ -1527,7 +1527,7 @@ async function loadAntilag() {
     } else if (st.installed) {
       hint.textContent = "Faltan las tareas de administrador: pulsa Instalar y acepta el permiso.";
     } else {
-      hint.textContent = "No instalado. Descarga un motor de ~15 MB y crea una cuenta WARP free.";
+      hint.textContent = "No instalado. Descarga un motor de ~15 MB y crea un tunel WARP.";
     }
   } catch (e) { status("antilag-status", e.message); }
 }

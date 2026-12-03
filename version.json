@@ -1,5 +1,5 @@
 {
-  "version": "0.1.12p4",
-  "notes": "Revision 0.1.12p4: whitelist y staff leidos de la base de datos del VPS, sincronizacion automatica de instancias vps:// y eliminacion completa de GitHub para whitelist y staff.",
+  "version": "0.1.12p5",
+  "notes": "Revision 0.1.12p5: texto del instalador del modo antilag actualizado (crea un tunel WARP).",
   "url": "https://raw.githubusercontent.com/kazdev97/NexusLauncher/main/builds/nexuslauncher.exe"
 }
