@@ -146,6 +146,9 @@ pub struct Settings {
     /// Rol cacheado del VPS (`owner`, `staff`, `player`, `user`).
     #[serde(default)]
     pub api_role: String,
+    /// Instancias permitidas cacheadas del VPS.
+    #[serde(default)]
+    pub api_access: Vec<String>,
 }
 
 impl Default for Settings {
@@ -168,6 +171,7 @@ impl Default for Settings {
             github_token: String::new(),
             api_token: String::new(),
             api_role: String::new(),
+            api_access: Vec::new(),
         }
     }
 }

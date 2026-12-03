@@ -789,21 +789,6 @@ function bindAdmin() {
       wlInput.value = filtered.join(", ");
     }
   });
-  const syncWlGhBtn = $("btn-sync-whitelist-gh");
-  if (syncWlGhBtn) syncWlGhBtn.addEventListener("click", async () => {
-    syncWlGhBtn.disabled = true;
-    syncWlGhBtn.textContent = "Sincronizando con GitHub...";
-    status("wl-status", "Subiendo whitelist a GitHub...");
-    try {
-      const res = await call("whitelist_sync_github", {});
-      status("wl-status", res || "Whitelist sincronizada en GitHub.");
-    } catch (e) {
-      status("wl-status", "Error al sincronizar: " + (e.message || e));
-    } finally {
-      syncWlGhBtn.disabled = false;
-      syncWlGhBtn.textContent = "☁️ Sincronizar con GitHub";
-    }
-  });
 }
 bindAdmin();
 

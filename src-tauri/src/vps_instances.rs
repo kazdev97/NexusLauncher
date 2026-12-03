@@ -159,13 +159,10 @@ pub async fn vps_apply_dir(
     let manifest = api::instance_manifest(&token, slug).await?;
     let version = manifest["version"].as_u64().unwrap_or(1).to_string();
     let files = manifest["files"].as_array().cloned().unwrap_or_default();
-    let total = files.len().max(1);
 
-    let mut downloaded = Vec::new();
-    let mut replaced = Vec::new();
-    let mut errors = Vec::new();
-
-    for (idx, f) in files.iter().enumerate() {
+    // Calcula que archivos faltan o cambiaron (igual que antes).
+    let mut jobs: Vec<(String, PathBuf, bool, String)> = Vec::new(); // (rel, dest, existed, sha)
+    for f in &files {
         let rel = f["path"].as_str().unwrap_or_default();
         if rel.is_empty() { continue; }
         let rel_path = Path::new(rel);
@@ -184,25 +181,66 @@ pub async fn vps_apply_dir(
         } else {
             false
         };
-        if !needs_dl { continue; }
+        if needs_dl {
+            jobs.push((rel.to_string(), target, existed, expected_sha.to_string()));
+        }
+    }
 
-        let pct = (((idx + 1) * 100) / total) as u32;
-        on_progress(pct, format!("Descargando {rel}…"));
-        on_status(format!("Descargando {rel}…"));
-        match api::instance_download_file(&token, slug, rel).await {
-            Ok(bytes) => {
-                if let Some(parent) = target.parent() {
-                    let _ = std::fs::create_dir_all(parent);
-                }
-                if let Err(e) = std::fs::write(&target, &bytes) {
-                    errors.push(format!("{rel}: {e}"));
-                } else if existed {
-                    replaced.push(rel.to_string());
-                } else {
-                    downloaded.push(rel.to_string());
+    // Descarga paralela desde CloudFront (S3), con limite de concurrencia y reintentos.
+    let njobs = jobs.len();
+    let client = crate::downloader::http_client();
+    let max = crate::downloader::MAX_CONCURRENT_DOWNLOADS;
+    let mut set = tokio::task::JoinSet::new();
+    let mut iter = jobs.into_iter();
+    for _ in 0..max.max(1) {
+        if let Some((rel, dest, existed, sha)) = iter.next() {
+            let url = api::instance_file_url(slug, &rel);
+            let c = client.clone();
+            set.spawn(async move {
+                let r = crate::downloader::download_file(&c, &url, &dest, &mut |_, _| {}).await;
+                (rel, dest, existed, sha, r)
+            });
+        }
+    }
+
+    let mut downloaded = Vec::new();
+    let mut replaced = Vec::new();
+    let mut errors = Vec::new();
+    let mut done = 0usize;
+    while let Some(joined) = set.join_next().await {
+        done += 1;
+        let pct = if njobs > 0 { ((done * 100) / njobs) as u32 } else { 100 };
+        match joined {
+            Ok((rel, dest, existed, sha, r)) => {
+                on_progress(pct, format!("Descargando {rel}… ({done}/{njobs})"));
+                on_status(format!("Descargando {rel}…"));
+                match r {
+                    Ok(()) => {
+                        let ok = if sha.is_empty() {
+                            true
+                        } else {
+                            crate::downloader::sha256_file(&dest).map(|h| h == sha).unwrap_or(false)
+                        };
+                        if !ok {
+                            errors.push(format!("{rel}: sha256 no coincide"));
+                        } else if existed {
+                            replaced.push(rel);
+                        } else {
+                            downloaded.push(rel);
+                        }
+                    }
+                    Err(e) => errors.push(format!("{rel}: {e}")),
                 }
             }
-            Err(e) => errors.push(e),
+            Err(e) => errors.push(format!("tarea cancelada: {e}")),
+        }
+        if let Some((rel, dest, existed, sha)) = iter.next() {
+            let url = api::instance_file_url(slug, &rel);
+            let c = client.clone();
+            set.spawn(async move {
+                let r = crate::downloader::download_file(&c, &url, &dest, &mut |_, _| {}).await;
+                (rel, dest, existed, sha, r)
+            });
         }
     }
 

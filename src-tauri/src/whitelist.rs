@@ -66,15 +66,17 @@ pub struct WhitelistView {
     pub can_admin: bool,
 }
 
-/// Propietario fijo en el código: siempre Soy_Kaz. No se puede cambiar desde UI.
+/// Propietario principal fijo en el código (Soy_Kaz). No se puede cambiar desde UI.
 pub const HARDCODED_OWNER: &str = "4b2e6d4e1a454ffdab9c492b3f26e44f";
 
-/// Staff predefinido en código para que tengan acceso garantizado en cualquier equipo.
-pub const DEFAULT_STAFF: &[(&str, &str)] = &[
-    ("ylstae", "5d5354b8fc0048c48c50cde53b78329c"),
-    ("CiervoGatuno", "32ff9c948b38447093ca580de4474586"),
-    ("Elarhy", "d88b538e754748f6917e21a181c0c0d1"),
+/// Propietarios fijos: Soy_Kaz e ylstae.
+pub const HARDCODED_OWNERS: &[&str] = &[
+    HARDCODED_OWNER,
+    "5d5354b8fc0048c48c50cde53b78329c",
 ];
+
+/// Staff predefinido vacío: todo el staff se gestiona dinámicamente desde el panel.
+pub const DEFAULT_STAFF: &[(&str, &str)] = &[];
 
 pub fn normalize_uuid(uuid: &str) -> String {
     uuid.trim()
@@ -121,16 +123,25 @@ fn current_account() -> Option<crate::config::Account> {
 }
 
 pub fn is_owner(uuid: &str) -> bool {
-    // Propietario hardcodeado: siempre Soy_Kaz, no depende del archivo.
-    normalize_uuid(uuid) == normalize_uuid(HARDCODED_OWNER)
+    // Propietarios hardcodeados: no dependen del archivo.
+    let norm = normalize_uuid(uuid);
+    HARDCODED_OWNERS.iter().any(|o| norm == normalize_uuid(o))
 }
 
 pub fn is_staff(uuid: &str) -> bool {
     if is_owner(uuid) {
         return true;
     }
-    let data = load();
     let norm = normalize_uuid(uuid);
+    if let Some(curr) = current_account() {
+        if normalize_uuid(&curr.id) == norm {
+            let role = crate::api::cached_role().to_lowercase();
+            if role == "owner" || role == "staff" {
+                return true;
+            }
+        }
+    }
+    let data = load();
     data.staff
         .iter()
         .any(|s| normalize_uuid(&s.uuid) == norm)
@@ -145,8 +156,20 @@ pub fn allowed_for(uuid: &str) -> Vec<String> {
     if is_admin(uuid) {
         return vec!["*".to_string()];
     }
-    let data = load();
     let norm = normalize_uuid(uuid);
+    if let Some(curr) = current_account() {
+        if normalize_uuid(&curr.id) == norm {
+            let role = crate::api::cached_role().to_lowercase();
+            if role == "owner" || role == "staff" {
+                return vec!["*".to_string()];
+            }
+            let vps_access = crate::api::cached_access();
+            if !vps_access.is_empty() {
+                return vps_access;
+            }
+        }
+    }
+    let data = load();
     for entry in &data.access {
         if normalize_uuid(&entry.uuid) == norm {
             if entry.instances.is_empty() {
@@ -162,11 +185,37 @@ pub fn can_access(uuid: &str, instance_name: &str) -> bool {
     if is_admin(uuid) {
         return true;
     }
+    let norm = normalize_uuid(uuid);
+    if let Some(curr) = current_account() {
+        if normalize_uuid(&curr.id) == norm {
+            let role = crate::api::cached_role().to_lowercase();
+            if role == "owner" || role == "staff" {
+                return true;
+            }
+            let vps_access = crate::api::cached_access();
+            if vps_access.contains(&"*".to_string()) || vps_access.contains(&"Todas".to_string()) {
+                return true;
+            }
+            let target = instance_name.trim().to_lowercase();
+            if vps_access.iter().any(|a| {
+                let norm_a = a.trim().to_lowercase();
+                if norm_a == target {
+                    return true;
+                }
+                if (norm_a == "hallogeey" || norm_a == "navigay") && (target == "hallogeey" || target == "navigay") {
+                    return true;
+                }
+                false
+            }) {
+                return true;
+            }
+        }
+    }
+    let target = instance_name.trim().to_lowercase();
     let allowed = allowed_for(uuid);
     if allowed.contains(&"*".to_string()) {
         return true;
     }
-    let target = instance_name.trim().to_lowercase();
     allowed.iter().any(|a| {
         let norm_a = a.trim().to_lowercase();
         if norm_a == target {

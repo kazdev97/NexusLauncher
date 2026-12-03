@@ -9,6 +9,20 @@ pub const API_BASE: &str = "https://3-18-18-173.sslip.io";
 /// Respaldo: mismo EIP servido por otro resolver de wildcard DNS.
 pub const API_FALLBACK_BASE: &str = "https://3.18.18.173.nip.io";
 
+/// CDN (CloudFront -> S3) desde donde se descargan los archivos del pack.
+/// El manifest y el resto de la API siguen por API_BASE con token.
+pub const CDN_BASE: &str = "https://d3vj2te51i4vbu.cloudfront.net";
+
+/// URL publica de CloudFront para un archivo de instancia: /instances/<slug>/<rel>.
+pub fn instance_file_url(slug: &str, rel_path: &str) -> String {
+    let encoded = rel_path
+        .split('/')
+        .map(|seg| percent_encoding::utf8_percent_encode(seg, percent_encoding::NON_ALPHANUMERIC).to_string())
+        .collect::<Vec<_>>()
+        .join("/");
+    format!("{}/instances/{}/{}", CDN_BASE, slug, encoded)
+}
+
 static ACTIVE_BASE: std::sync::OnceLock<&'static str> = std::sync::OnceLock::new();
 
 fn active_base() -> &'static str {
@@ -348,6 +362,7 @@ pub async fn instance_manifest(token: &str, slug: &str) -> Result<serde_json::Va
     res.json().await.map_err(|e| e.to_string())
 }
 
+#[allow(dead_code)] // fallback al endpoint viejo /instances/file si hiciera falta
 pub async fn instance_download_file(token: &str, slug: &str, rel_path: &str) -> Result<Vec<u8>, String> {
     ensure_base().await;
 

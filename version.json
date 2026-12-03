@@ -1,5 +1,5 @@
 {
-  "version": "0.1.12p2",
-  "notes": "Revision 0.1.12p2: imagen de Discord nxlauncher por defecto y navigay al jugar NaviGay.",
+  "version": "0.1.12p3",
+  "notes": "Revision 0.1.12p3: descargas del pack por CloudFront con sincronizacion en paralelo, doble owner (Soy_Kaz e ylstae) y boton de sincronizar whitelist con GitHub eliminado.",
   "url": "https://raw.githubusercontent.com/kazdev97/NexusLauncher/main/builds/nexuslauncher.exe"
 }
