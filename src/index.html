@@ -51,11 +51,14 @@
       <path d="m5 12 4 4L19 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"
         stroke-linejoin="round" />
     </symbol>
-    <symbol id="icon-sun" viewBox="0 0 24 24">
-      <path
-        d="M12 7a5 5 0 1 0 0 10 5 5 0 0 0 0-10Zm0-5v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M19 5l-1.5 1.5m-11 11L5 19"
-        fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" />
-    </symbol>
+<symbol id="icon-sun" viewBox="0 0 24 24">
+<path d="M12 7a5 5 0 1 0 0 10 5 5 0 0 0 0-10Zm0-5v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M19 5l-1.5 1.5m-11 11L5 19"
+fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" />
+</symbol>
+<symbol id="icon-search" viewBox="0 0 24 24">
+<circle cx="11" cy="11" r="6.5" fill="none" stroke="currentColor" stroke-width="1.8" />
+<path d="m16 16 4.5 4.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" />
+</symbol>
   </svg>
   <div class="aurora" aria-hidden="true"><i></i><i></i><i></i></div>
   <!-- ═══ Decoración navideña (solo tema ataplay) ═══ -->
@@ -80,7 +83,7 @@
       </div>
       <div class="gate-showcase" data-tauri-drag-region>
         <span class="gate-edition">NEXUS CREATORS · LAUNCHER</span>
-        <div class="gate-logo"><img src="assets/logo nex.png" alt="Nexus Creators" /></div>
+        <div class="gate-logo"><img src="assets/logo-nex.png" alt="Nexus Creators" /></div>
         <div class="gate-scanline" aria-hidden="true"></div>
         <span class="gate-version">MINECRAFT / JAVA EDITION</span>
       </div>
@@ -113,7 +116,7 @@
     <nav class="sidebar" aria-label="Navegación principal" data-tauri-drag-region>
       <div class="brand"><a class="brand-logo" id="brand-logo-link" href="https://nexuscreatorsjr.pages.dev/"
           target="_blank" rel="noopener" aria-label="Nexus Creators" title="Nexus Creators"><img
-            src="assets/logo nex.png" alt="Nexus Creators" /></a>
+            src="assets/logo-nex.png" alt="Nexus Creators" /></a>
         <div class="brand-name">Nexus<span>Launcher</span></div>
       </div>
       <div class="nav-items">
@@ -343,20 +346,30 @@
             </div>
           </div>
 
-          <div style="margin-top: 14px;">
-            <div class="row" style="justify-content: space-between; margin-bottom: 6px;">
-              <span style="font-size: 13px; font-weight: 700; color: var(--text);">Archivos detectados (<span
-                  id="pub-files-count">0</span>):</span>
-              <div class="row" style="gap: 6px;">
-                <button class="btn small ghost" id="btn-pub-all" type="button">Todos</button>
-                <button class="btn small ghost" id="btn-pub-none" type="button">Ninguno</button>
-              </div>
-            </div>
-            <div id="pub-files-list" class="list"
-              style="max-height: 240px; overflow-y: auto; padding: 10px; border: 1px solid var(--line); border-radius: var(--rs); background: rgba(3,5,8,.35);">
-              <p class="muted">Elige una carpeta local y pulsa “Revisar archivos”.</p>
-            </div>
-          </div>
+<div class="pub-tree">
+<div class="row pub-tree-head">
+<span class="pub-tree-title">Archivos de la instancia <b id="pub-files-count">0</b></span>
+</div>
+<div class="pub-tree-toolbar">
+<div class="pub-tree-search">
+<svg class="ui-icon" aria-hidden="true">
+<use href="#icon-search" />
+</svg>
+<input id="pub-files-search" type="search" autocomplete="off"
+placeholder="Filtrar carpeta o archivo (ej. mods, .jar, config)" />
+</div>
+<div class="row" style="gap: 6px;">
+<button class="btn small ghost" id="btn-pub-all" type="button">Todos</button>
+<button class="btn small ghost" id="btn-pub-none" type="button">Ninguno</button>
+<button class="btn small ghost" id="btn-pub-expand" type="button" title="Desplegar todas las carpetas">Desplegar</button>
+<button class="btn small ghost" id="btn-pub-collapse" type="button" title="Plegar todas las carpetas">Plegar</button>
+</div>
+</div>
+<div id="pub-files-stats" class="pub-tree-stats"></div>
+<div id="pub-files-list" class="pub-tree-box">
+<p class="muted">Elige una carpeta local y pulsa “Revisar archivos”.</p>
+</div>
+</div>
 
           <div class="row" style="margin-top: 14px;">
             <button class="btn primary" id="btn-pub-submit" style="font-size: 14px; padding: 12px 24px;">Publicar

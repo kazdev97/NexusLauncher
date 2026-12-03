@@ -906,38 +906,381 @@ async function loadLoaderVersionsForPublish(preferred) {
   if (preferred && versions.includes(preferred)) sel.value = preferred;
 }
 
+// ─── Árbol de archivos de la instancia local ───
+// Cada nodo: { name, path, children: [] | null, size }
+let pubTreeRoot = [];
+let pubTreeFiles = [];
+let pubTreeFolders = [];
+let pubTreeFileByPath = new Map();
+let pubTreeFolderByPath = new Map();
+const pubTreeSelected = new Set();
+const pubTreeExpanded = new Set();
+const PUB_TREE_MAX_VISIBLE = 1500;
+let pubTreeRenderQueued = false;
+
+function pubFmtSize(size) {
+if (!size || size < 0) return "0 KB";
+if (size >= 1024 * 1024 * 1024) return `${(size / (1024 * 1024 * 1024)).toFixed(2)} GB`;
+if (size >= 1024 * 1024) return `${(size / (1024 * 1024)).toFixed(2)} MB`;
+return `${Math.max(1, Math.round(size / 1024))} KB`;
+}
+
+function pubFileKind(name) {
+const ext = (name.split(".").pop() || "").toLowerCase();
+if (ext === "jar" || ext === "zip") return "jar";
+if (["json", "json5", "toml", "yaml", "yml", "cfg", "conf", "ini", "properties", "txt"].includes(ext)) return "cfg";
+if (["png", "jpg", "jpeg", "webp", "gif", "ogg", "mp3", "wav"].includes(ext)) return "img";
+return "file";
+}
+
+// Una carpeta está seleccionada del todo, a medias (algunos archivos) o nada.
+function pubFolderState(folder) {
+const total = folder.__fileCount || 0;
+if (!total) return "none";
+const picked = folder.__selectedCount || 0;
+if (picked === 0) return "none";
+return picked >= total ? "all" : "partial";
+}
+
+function pubSelectedCount() {
+return pubTreeSelected.size;
+}
+
+function pubSetRenderScheduled() {
+if (pubTreeRenderQueued) return;
+pubTreeRenderQueued = true;
+// setTimeout (y no rAF) para que el árbol se repinte aunque la ventana esté minimizada.
+setTimeout(() => {
+pubTreeRenderQueued = false;
+renderPubTree();
+}, 16);
+}
+
+function updatePubTreeStats() {
+const stats = $("pub-files-stats");
+const countEl = $("pub-files-count");
+const total = pubTreeFiles.length;
+const picked = pubSelectedCount();
+const bytes = pubTreeFiles.reduce((acc, f) => acc + (pubTreeSelected.has(f.path) ? f.__size : 0), 0);
+if (countEl) countEl.textContent = `${picked} / ${total}`;
+if (!stats) return;
+if (!total) { stats.textContent = ""; return; }
+const folderCount = pubTreeFolders.length;
+stats.innerHTML = `<span><b>${picked}</b> de ${total} archivo(s) seleccionados</span>`
+ + `<span class="pub-tree-stats-sep">·</span><span>${pubFmtSize(bytes)} seleccionados</span>`
+ + `<span class="pub-tree-stats-sep">·</span><span>${folderCount} carpeta(s)</span>`;
+}
+
+function pubNodeRow(node, depth, isFolder, state, inSelectedPath, filterMode) {
+const row = document.createElement("div");
+row.className = `pub-tree-row${isFolder ? " is-folder" : " is-file"}${inSelectedPath ? " in-path" : ""}${filterMode ? " is-match" : ""}`;
+row.style.setProperty("--depth", String(depth));
+row.dataset.path = node.path;
+row.setAttribute("role", "treeitem");
+if (isFolder) row.setAttribute("aria-expanded", pubTreeExpanded.has(node.path) ? "true" : "false");
+
+const caret = document.createElement("button");
+caret.type = "button";
+caret.className = `pub-tree-caret${isFolder ? "" : " is-ghost"}`;
+caret.tabIndex = -1;
+if (isFolder) {
+caret.setAttribute("aria-label", pubTreeExpanded.has(node.path) ? "Plegar carpeta" : "Desplegar carpeta");
+caret.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+caret.addEventListener("click", (ev) => {
+ev.preventDefault();
+ev.stopPropagation();
+togglePubFolder(node.path);
+});
+}
+
+const check = document.createElement("input");
+check.type = "checkbox";
+check.className = "pub-tree-check";
+check.checked = isFolder ? state === "all" : pubTreeSelected.has(node.path);
+check.indeterminate = isFolder && state === "partial";
+check.addEventListener("change", (ev) => {
+ev.stopPropagation();
+if (isFolder) setPubFolderSelection(node, check.checked);
+else setPubFileSelection(node.path, check.checked);
+pubSetRenderScheduled();
+});
+
+const icon = document.createElement("span");
+icon.className = `pub-tree-icon ${isFolder ? "folder" : pubFileKind(node.name)}`;
+if (isFolder) {
+icon.innerHTML = pubTreeExpanded.has(node.path)
+? `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7.5A1.5 1.5 0 0 1 4.5 6H9l2 2h7.5A1.5 1.5 0 0 1 20 9.5V10H7.2a2 2 0 0 0-1.9 1.4L3 18V7.5Z" fill="currentColor" opacity=".55"/><path d="M5.2 11.2A1.6 1.6 0 0 1 6.7 10h14.1a1.2 1.2 0 0 1 1.15 1.54l-1.7 6.3A1.6 1.6 0 0 1 18.7 19H4.6a1.2 1.2 0 0 1-1.15-1.54l1.75-6.26Z" fill="currentColor"/></svg>`
+: `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7.5A1.5 1.5 0 0 1 4.5 6H9l2 2h7.5A1.5 1.5 0 0 1 20 9.5v7.5a1.5 1.5 0 0 1-1.5 1.5h-14A1.5 1.5 0 0 1 3 17V7.5Z" fill="currentColor"/></svg>`;
+} else {
+icon.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h7l5 5v13H6V3Z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><path d="M13 3v5h5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></svg>`;
+}
+
+const label = document.createElement("span");
+label.className = "pub-tree-name";
+label.textContent = isFolder ? node.name + "/" : node.name;
+
+row.append(caret, check, icon, label);
+
+if (isFolder) {
+const meta = document.createElement("span");
+meta.className = "pub-tree-meta";
+const total = node.__fileCount || 0;
+const picked = node.__selectedCount || 0;
+meta.textContent = total ? `${picked}/${total}` : "vacía";
+if (!total) meta.classList.add("is-empty");
+row.appendChild(meta);
+// Un clic en la carpeta la despliega; los del checkbox/caret no cuentan.
+row.addEventListener("click", (ev) => {
+if (ev.target.closest(".pub-tree-check, .pub-tree-caret")) return;
+togglePubFolder(node.path);
+});
+} else {
+const meta = document.createElement("span");
+meta.className = "pub-tree-meta";
+meta.textContent = pubFmtSize(node.__size);
+row.appendChild(meta);
+row.addEventListener("click", (ev) => {
+if (ev.target.closest(".pub-tree-check")) return;
+setPubFileSelection(node.path, !pubTreeSelected.has(node.path));
+});
+}
+
+return row;
+}
+
+function renderPubTree() {
+const box = $("pub-files-list");
+if (!box) return;
+box.innerHTML = "";
+updatePubTreeStats();
+
+if (!pubTreeFiles.length) {
+box.innerHTML = '<p class="muted">Elige una carpeta local y pulsa “Revisar archivos”.</p>';
+return;
+}
+
+const query = (($("pub-files-search") || {}).value || "").trim().toLowerCase();
+const matchFolders = new Set();
+const matchFiles = new Set();
+if (query) {
+for (const folder of pubTreeFolders) {
+if (folder.path.toLowerCase().includes(query)) matchFolders.add(folder.path);
+}
+for (const f of pubTreeFiles) {
+// Coincide si el nombre del archivo o cualquiera de sus carpetas lo incluye.
+if (f.__lower.includes(query) || f.__parents.some((parent) => parent.toLowerCase().includes(query))) {
+matchFiles.add(f.path);
+for (const parent of f.__parents) matchFolders.add(parent);
+}
+}
+if (!matchFiles.size && !matchFolders.size) {
+box.innerHTML = `<p class="muted">Ningún archivo coincide con “${escapeHtml(query)}”.</p>`;
+return;
+}
+}
+
+const root = document.createElement("div");
+root.className = "pub-tree-rows";
+root.setAttribute("role", "tree");
+let rendered = 0;
+let truncated = false;
+
+const appendLess = (el) => {
+if (rendered >= PUB_TREE_MAX_VISIBLE) { truncated = true; return false; }
+root.appendChild(el);
+rendered += 1;
+return true;
+};
+
+const visibleChildren = (folderNode) => (folderNode.children || []).filter((child) => {
+if (!query) return true;
+if (child.children) return matchFolders.has(child.path);
+return matchFiles.has(child.path);
+});
+
+// Marca las carpetas que contienen algo seleccionado para resaltar la ruta del archivo.
+const selectedParents = new Set();
+for (const p of pubTreeSelected) {
+const f = pubTreeFileByPath.get(p);
+if (!f) continue;
+for (const parent of f.__parents) selectedParents.add(parent);
+}
+
+const walk = (nodes, depth) => {
+for (const node of nodes) {
+if (truncated) return;
+const isFolder = !!node.children;
+if (isFolder) {
+const kids = visibleChildren(node);
+if (query && !kids.length) continue;
+const state = pubFolderState(node);
+if (!appendLess(pubNodeRow(node, depth, true, state, selectedParents.has(node.path), !!query))) return;
+const open = query ? true : pubTreeExpanded.has(node.path);
+if (open) walk(kids, depth + 1);
+} else {
+if (query && !matchFiles.has(node.path)) continue;
+if (!appendLess(pubNodeRow(node, depth, false, null, selectedParents.has(node.path), !!query))) return;
+}
+}
+};
+
+walk(pubTreeRoot, 0);
+
+if (!root.childNodes.length) {
+box.innerHTML = `<p class="muted">Ningún archivo coincide con “${escapeHtml(query)}”.</p>`;
+return;
+}
+box.appendChild(root);
+if (truncated) {
+const note = document.createElement("p");
+note.className = "muted pub-tree-truncated";
+note.textContent = `Mostrando ${PUB_TREE_MAX_VISIBLE} entradas. Usa el filtro o despliega las carpetas que necesites para ver el resto.`;
+box.appendChild(note);
+}
+}
+
+// `__selected` es la única fuente de verdad de la selección; estos dos ayudantes la
+// vuelcan en el Set de rutas seleccionadas y recalculan los contadores de cada carpeta.
+function recalcPubFoldersFromFiles() {
+pubTreeSelected.clear();
+for (const folder of pubTreeFolders) folder.__selectedCount = 0;
+for (const file of pubTreeFiles) {
+if (!file.__selected) continue;
+pubTreeSelected.add(file.path);
+for (const parent of file.__parents) {
+const folder = pubTreeFolderByPath.get(parent);
+if (folder) folder.__selectedCount = (folder.__selectedCount || 0) + 1;
+}
+}
+}
+
+function pubTreeSelectAllNode(node, value) {
+node.__selected = value;
+if (node.children) node.children.forEach((child) => pubTreeSelectAllNode(child, value));
+}
+
+function setPubFileSelection(path, value) {
+const file = pubTreeFileByPath.get(path);
+if (!file) return;
+file.__selected = !!value;
+if (value) pubTreeSelected.add(path);
+else pubTreeSelected.delete(path);
+recalcPubFoldersFromFiles();
+}
+
+function setPubFolderSelection(node, value) {
+pubTreeSelectAllNode(node, !!value);
+recalcPubFoldersFromFiles();
+}
+
+function togglePubFolder(path) {
+if (pubTreeExpanded.has(path)) pubTreeExpanded.delete(path);
+else pubTreeExpanded.add(path);
+renderPubTree();
+}
+
+function setPubTreeExpanded(value) {
+pubTreeExpanded.clear();
+if (value) pubTreeFolders.forEach((folder) => pubTreeExpanded.add(folder.path));
+else pubTreeFolders.forEach((folder) => {
+// Al plegar todo dejamos visibles las carpetas de primer nivel.
+if (!folder.path.includes("/")) pubTreeExpanded.delete(folder.path);
+});
+renderPubTree();
+}
+
+function setAllPubFiles(value) {
+for (const file of pubTreeFiles) file.__selected = !!value;
+recalcPubFoldersFromFiles();
+pubSetRenderScheduled();
+}
+
+function resetPubTreeState() {
+pubTreeRoot = [];
+pubTreeFiles = [];
+pubTreeFolders = [];
+pubTreeFileByPath = new Map();
+pubTreeFolderByPath = new Map();
+pubTreeSelected.clear();
+pubTreeExpanded.clear();
+}
+
+function hydratePubTree(nodes) {
+resetPubTreeState();
+// `countFiles` suma los archivos que cuelgan de una carpeta (incluidas subcarpetas).
+const countFiles = (list) => list.reduce((acc, n) => acc + (n.children ? countFiles(n.children) : 1), 0);
+const walk = (list, parents) => list.map((node) => {
+const path = String(node.path || "").replace(/\\/g, "/");
+const item = {
+name: node.name || path.split("/").pop() || path,
+path,
+children: Array.isArray(node.children) ? node.children : null,
+__size: node.size || 0,
+__parents: parents,
+__selected: true,
+__fileCount: 0,
+__selectedCount: 0,
+__lower: "",
+};
+if (item.children) {
+item.children = walk(item.children, [...parents, path]);
+item.__fileCount = countFiles(item.children);
+pubTreeFolders.push(item);
+pubTreeFolderByPath.set(path, item);
+} else {
+item.__lower = path.toLowerCase();
+pubTreeFiles.push(item);
+pubTreeFileByPath.set(path, item);
+}
+return item;
+});
+pubTreeRoot = walk(Array.isArray(nodes) ? nodes : [], []);
+recalcPubFoldersFromFiles();
+}
+
+function setPubFilesStatus(message, isError) {
+const box = $("pub-files-list");
+if (!box) return;
+box.innerHTML = `<p class="muted${isError ? " pub-tree-error" : ""}">${escapeHtml(message)}</p>`;
+}
+
 async function scanVpsPublishFiles(folder) {
-  const box = $("pub-files-list");
-  const countEl = $("pub-files-count");
-  if (!box) return;
-  const target = (folder || (($("pub-folder") || {}).value || "")).trim();
-  box.innerHTML = "";
-  if (countEl) countEl.textContent = "0";
-  if (!target) {
-    box.innerHTML = '<p class="muted">Elige una carpeta local y pulsa “Revisar archivos”.</p>';
-    return;
-  }
-  try {
-    status("pub-status", "Escaneando archivos locales…");
-    const files = await call("vps_publisher_scan", { path: target }) || [];
-    if (countEl) countEl.textContent = String(files.length);
-    if (!files.length) {
-      box.innerHTML = '<p class="muted">No se encontraron archivos en esta carpeta.</p>';
-      status("pub-status", "");
-      return;
-    }
-    status("pub-status", `${files.length} archivo(s) listos para seleccionar.`);
-    files.forEach((f) => {
-      const row = document.createElement("label");
-      row.className = "folder-check";
-      const kb = f.size >= 1024 * 1024 ? `${(f.size / (1024 * 1024)).toFixed(2)} MB` : `${Math.max(1, Math.round(f.size / 1024))} KB`;
-      row.innerHTML = `<input type="checkbox" value="${escapeHtml(f.path)}" checked /> <span>${escapeHtml(f.path)}</span> <span class="muted" style="margin-left:auto;font-size:11px;">${kb}</span>`;
-      box.appendChild(row);
-    });
-  } catch (e) {
-    box.innerHTML = `<p class="muted">Error: ${escapeHtml(e.message)}</p>`;
-    status("pub-status", e.message);
-  }
+const box = $("pub-files-list");
+if (!box) return;
+const target = (folder || (($("pub-folder") || {}).value || "")).trim();
+resetPubTreeState();
+renderPubTree();
+setPubFilesStatus("Escaneando la carpeta…", false);
+const stats = $("pub-files-stats");
+if (stats) stats.textContent = "";
+if (!target) {
+setPubFilesStatus("Elige una carpeta local y pulsa “Revisar archivos”.", false);
+return;
+}
+const searchInput = $("pub-files-search");
+if (searchInput) searchInput.value = "";
+try {
+status("pub-status", "Escaneando archivos locales…");
+const tree = await call("vps_publisher_scan", { path: target });
+hydratePubTree(tree || []);
+const files = pubTreeFiles;
+if (!files.length) {
+setPubFilesStatus("No se encontraron archivos en esta carpeta.", false);
+status("pub-status", "La carpeta está vacía.");
+return;
+}
+// Carpetas de primer nivel desplegadas por defecto para que se vea de un vistazo.
+for (const f of pubTreeFolders) {
+if (!f.path.includes("/")) pubTreeExpanded.add(f.path);
+}
+renderPubTree();
+status("pub-status", `${files.length} archivo(s) en ${pubTreeFolders.length} carpeta(s). Todos marcados: desactiva lo que no quieras subir.`);
+} catch (e) {
+resetPubTreeState();
+renderPubTree();
+setPubFilesStatus(`Error: ${e.message}`, true);
+status("pub-status", e.message);
+}
 }
 
 function renderVpsInstancesList() {
@@ -1055,17 +1398,32 @@ function bindPublisher() {
   const scanBtn = $("btn-pub-scan");
   if (scanBtn) scanBtn.addEventListener("click", () => scanVpsPublishFiles());
 
-  const allBtn = $("btn-pub-all");
-  if (allBtn) allBtn.addEventListener("click", () => {
-    document.querySelectorAll("#pub-files-list input[type=checkbox]").forEach((cb) => { cb.checked = true; });
-  });
-  const noneBtn = $("btn-pub-none");
-  if (noneBtn) noneBtn.addEventListener("click", () => {
-    document.querySelectorAll("#pub-files-list input[type=checkbox]").forEach((cb) => { cb.checked = false; });
-  });
+const allBtn = $("btn-pub-all");
+if (allBtn) allBtn.addEventListener("click", () => setAllPubFiles(true));
+const noneBtn = $("btn-pub-none");
+if (noneBtn) noneBtn.addEventListener("click", () => setAllPubFiles(false));
+const expandBtn = $("btn-pub-expand");
+if (expandBtn) expandBtn.addEventListener("click", () => setPubTreeExpanded(true));
+const collapseBtn = $("btn-pub-collapse");
+if (collapseBtn) collapseBtn.addEventListener("click", () => setPubTreeExpanded(false));
 
+// Filtro de carpetas/archivos (con un pequeño debounce para árboles grandes).
+const searchInput = $("pub-files-search");
+if (searchInput) {
+let searchTimer = null;
+searchInput.addEventListener("input", () => {
+clearTimeout(searchTimer);
+searchTimer = setTimeout(() => renderPubTree(), 120);
+});
+searchInput.addEventListener("keydown", (ev) => {
+if (ev.key === "Escape") {
+searchInput.value = "";
+renderPubTree();
+}
+});
+}
   const iconFile = $("pub-icon-file");
-  const iconPickBtn = $("btn-pub-icon");
+const iconPickBtn = $("btn-pub-icon");
   const iconClearBtn = $("btn-pub-icon-clear");
   if (iconPickBtn && iconFile) iconPickBtn.addEventListener("click", () => iconFile.click());
   if (iconClearBtn) iconClearBtn.addEventListener("click", () => {
@@ -1103,12 +1461,14 @@ function bindPublisher() {
     const loader = ((loaderSel && loaderSel.value) || "fabric").trim();
     const loaderVersion = (($("pub-loader-version") || {}).value || "").trim();
     const folder = ((folderInput && folderInput.value) || "").trim();
-    const files = Array.from(document.querySelectorAll("#pub-files-list input[type=checkbox]:checked")).map((c) => c.value);
+    // La selección vive en el árbol: se respeta lo que el usuario haya desmarcado.
+const files = pubTreeFiles.filter((f) => pubTreeSelected.has(f.path)).map((f) => f.path);
 
     if (!name || !slug) { status("pub-status", "Define el nombre y el slug de la instancia."); return; }
     if (!mcVersion || !loaderVersion) { status("pub-status", "Selecciona la versión de Minecraft y del loader."); return; }
     if (!folder) { status("pub-status", "Selecciona la carpeta local de la instancia."); return; }
-    if (!files.length) { status("pub-status", "Marca al menos un archivo para publicar."); return; }
+    if (!pubTreeFiles.length) { status("pub-status", "Revisa los archivos de la carpeta antes de publicar."); return; }
+ if (!files.length) { status("pub-status", "Marca al menos un archivo o carpeta para publicar."); return; }
 
     submitBtn.disabled = true;
     submitBtn.textContent = "Publicando en VPS…";
@@ -1125,7 +1485,16 @@ function bindPublisher() {
         icon: pubIconDataUrl,
         files,
       });
-      status("pub-status", `Instancia "${slug}" publicada (${res && res.files != null ? res.files : files.length} archivos).`);
+      const partes = [];
+ if (res && res.uploaded != null) {
+ partes.push(`${res.uploaded} subido(s)`);
+ if (res.unchanged) partes.push(`${res.unchanged} sin cambios`);
+ if (res.removed) partes.push(`${res.removed} eliminado(s)`);
+ } else {
+ partes.push(`${files.length} archivo(s)`);
+ }
+ const aviso = res && res.rebuilt ? " — se reconstruyo la instancia para quitar los archivos retirados" : "";
+ status("pub-status", `Instancia "${slug}" publicada: ${partes.join(", ")}${aviso}.`);
       await loadPublishUI();
     } catch (e) {
       status("pub-status", "Error al publicar en VPS: " + e.message);
@@ -1836,6 +2205,13 @@ EVENT.listen("launch/error", (data) => {
   appendLog(data.payload, "stderr");
   status("game-state", data.payload);
   if ($("page-instances").classList.contains("active")) loadInstances();
+});
+EVENT.listen("publish/progress", (data) => {
+ const msg = (data && data.payload) || {};
+ status("pub-status", msg.message || "Publicando…");
+ const pct = typeof msg.percent === "number" ? msg.percent : 0;
+ const btn = document.getElementById("btn-pub-submit");
+ if (btn && pct > 0 && pct < 100) btn.textContent = `Publicando… ${pct}%`;
 });
 EVENT.listen("sync/status", (data) => status("instances-status", data.payload));
 EVENT.listen("sync/progress", (data) => setInstallProgress(data.payload.percent || 0, data.payload.status || ""));

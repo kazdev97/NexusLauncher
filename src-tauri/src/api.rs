@@ -334,7 +334,13 @@ pub async fn instance_publish(
 ) -> Result<serde_json::Value, String> {
     ensure_base().await;
 
-    let res = client()
+    // Un lote de publicacion puede pesar decenas de MB: el timeout global de 20 s
+    // no alcanza para subirlo por conexiones lentas.
+    let upload = reqwest::Client::builder()
+        .timeout(std::time::Duration::from_secs(600))
+        .build()
+        .map_err(|e| e.to_string())?;
+    let res = upload
         .post(format!("{}/instances/publish", active_base()))
         .headers(authed(token))
         .json(&serde_json::json!({ "slug": slug, "files": files }))
@@ -342,7 +348,18 @@ pub async fn instance_publish(
         .await
         .map_err(|e| e.to_string())?;
     if !res.status().is_success() {
-        return Err(format!("El VPS rechazo la publicacion ({})", res.status()));
+        let code = res.status().as_u16();
+        let detail = match code {
+            401 | 403 => "la sesion del VPS no tiene permiso de owner".to_string(),
+            404 => "la instancia no existe en el VPS".to_string(),
+            413 => "el lote supera el tamano que acepta el servidor".to_string(),
+            502 | 503 | 504 => format!(
+                "el servidor no pudo procesar el lote ({}); suele ser el limite de tamano del VPS",
+                res.status()
+            ),
+            _ => format!("estado {}", res.status()),
+        };
+        return Err(format!("El VPS rechazo la publicacion: {}", detail));
     }
     res.json().await.map_err(|e| e.to_string())
 }
@@ -360,6 +377,42 @@ pub async fn instance_manifest(token: &str, slug: &str) -> Result<serde_json::Va
         return Err(format!("No se pudo obtener el manifiesto ({})", res.status()));
     }
     res.json().await.map_err(|e| e.to_string())
+}
+
+/// Rutas del manifiesto con su sha256. Un 404 (instancia aun inexistente) se
+/// trata como manifiesto vacio: es lo mismo para decidir que hay que subir.
+pub async fn instance_manifest_paths(
+    token: &str,
+    slug: &str,
+) -> Result<std::collections::HashMap<String, String>, String> {
+    ensure_base().await;
+
+    let res = client()
+        .get(format!("{}/instances/manifest/{}", active_base(), slug))
+        .headers(authed(token))
+        .send()
+        .await
+        .map_err(|e| e.to_string())?;
+    if res.status().as_u16() == 404 {
+        return Ok(std::collections::HashMap::new());
+    }
+    if !res.status().is_success() {
+        return Err(format!(
+            "No se pudo consultar el manifiesto del VPS ({})",
+            res.status()
+        ));
+    }
+    let body: serde_json::Value = res.json().await.map_err(|e| e.to_string())?;
+    let mut out = std::collections::HashMap::new();
+    if let Some(arr) = body.get("files").and_then(|v| v.as_array()) {
+        for f in arr {
+            if let Some(path) = f.get("path").and_then(|v| v.as_str()) {
+                let sha = f.get("sha256").and_then(|v| v.as_str()).unwrap_or("");
+                out.insert(path.to_string(), sha.to_string());
+            }
+        }
+    }
+    Ok(out)
 }
 
 #[allow(dead_code)] // fallback al endpoint viejo /instances/file si hiciera falta

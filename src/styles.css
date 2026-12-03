@@ -1446,20 +1446,261 @@ select option {
   white-space: pre-line
 }
 
-#publish-folders {
-  border: 1px solid var(--line);
-  border-radius: var(--rs);
-  background: rgba(3, 5, 8, .35)
-}
-
 .folder-check {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 4px 0;
-  color: var(--text)
+display: flex;
+align-items: center;
+gap: 8px;
+padding: 4px 0;
+color: var(--text)
 }
 
+/* ─── Árbol de archivos del publicador de instancias ─── */
+.pub-tree {
+margin-top: 14px;
+border: 1px solid var(--line);
+border-radius: var(--rs);
+background: rgba(3, 5, 8, .35);
+padding: 10px;
+}
+
+.pub-tree-head {
+display: flex;
+align-items: center;
+justify-content: space-between;
+margin-bottom: 8px;
+}
+
+.pub-tree-title {
+font-size: 13px;
+font-weight: 700;
+color: var(--text);
+}
+
+.pub-tree-title b {
+display: inline-block;
+min-width: 58px;
+margin-left: 4px;
+padding: 1px 8px;
+border-radius: 999px;
+background: rgba(var(--accent-rgb), .12);
+color: var(--a);
+font: 600 11px/1.7 "Cascadia Mono", Consolas, monospace;
+text-align: center;
+}
+
+.pub-tree-toolbar {
+display: flex;
+align-items: center;
+gap: 8px;
+flex-wrap: wrap;
+}
+
+.pub-tree-search {
+position: relative;
+display: flex;
+align-items: center;
+gap: 7px;
+flex: 1 1 240px;
+min-width: 180px;
+padding: 0 10px;
+border: 1px solid var(--line);
+border-radius: var(--rs);
+background: rgba(255, 255, 255, .03);
+transition: border-color .2s, background .2s;
+}
+
+.pub-tree-search:focus-within {
+border-color: rgba(var(--accent-rgb), .45);
+background: rgba(255, 255, 255, .05);
+}
+
+.pub-tree-search .ui-icon {
+width: 14px;
+height: 14px;
+flex: none;
+color: var(--subtle);
+}
+
+.pub-tree-search input {
+flex: 1;
+min-width: 0;
+height: 34px;
+border: 0;
+background: transparent;
+color: var(--text);
+font-size: 12.5px;
+outline: none;
+}
+
+.pub-tree-search input::placeholder {
+color: var(--subtle);
+}
+
+.pub-tree-stats {
+display: flex;
+align-items: center;
+flex-wrap: wrap;
+gap: 6px;
+min-height: 16px;
+margin: 8px 0 6px;
+color: var(--muted);
+font-size: 11.5px;
+}
+
+.pub-tree-stats b {
+color: var(--a);
+}
+
+.pub-tree-stats-sep {
+opacity: .5;
+}
+
+.pub-tree-box {
+max-height: 320px;
+overflow: auto;
+padding: 4px;
+border: 1px solid var(--line);
+border-radius: var(--rs);
+background: rgba(0, 0, 0, .22);
+}
+
+.pub-tree-box p {
+margin: 8px 6px;
+font-size: 12px;
+}
+
+/* Filas del árbol: la guía vertical marca la jerarquía */
+.pub-tree-row {
+position: relative;
+display: flex;
+align-items: center;
+gap: 6px;
+min-height: 28px;
+padding: 2px 8px 2px calc(6px + var(--depth, 0) * 15px);
+border-radius: 7px;
+color: var(--text);
+font-size: 12.5px;
+cursor: pointer;
+user-select: none;
+}
+
+.pub-tree-row:hover {
+background: rgba(255, 255, 255, .05);
+}
+
+.pub-tree-row.in-path {
+background: rgba(var(--accent-rgb), .045);
+}
+
+.pub-tree-row.is-match:not(.is-file) .pub-tree-name {
+color: var(--a);
+}
+
+.pub-tree-caret {
+display: grid;
+place-items: center;
+flex: none;
+width: 18px;
+height: 18px;
+padding: 0;
+border: 0;
+border-radius: 5px;
+background: transparent;
+color: var(--subtle);
+cursor: pointer;
+transition: transform .18s var(--ease), color .18s, background .18s;
+}
+
+.pub-tree-caret svg {
+width: 14px;
+height: 14px;
+}
+
+.pub-tree-caret:hover {
+background: rgba(255, 255, 255, .09);
+color: var(--text);
+}
+
+.pub-tree-row[aria-expanded="true"]>.pub-tree-caret {
+transform: rotate(90deg);
+color: var(--a);
+}
+
+.pub-tree-caret.is-ghost {
+visibility: hidden;
+cursor: default;
+}
+
+.pub-tree-check {
+flex: none;
+width: 14px;
+height: 14px;
+margin: 0;
+accent-color: var(--a);
+cursor: pointer;
+}
+
+.pub-tree-icon {
+display: grid;
+place-items: center;
+flex: none;
+width: 16px;
+height: 16px;
+color: var(--subtle);
+}
+
+.pub-tree-icon svg {
+width: 15px;
+height: 15px;
+}
+
+.pub-tree-icon.folder {
+color: var(--b);
+}
+
+.pub-tree-icon.jar {
+color: var(--warn);
+}
+
+.pub-tree-icon.cfg {
+color: var(--a);
+}
+
+.pub-tree-icon.img {
+color: var(--hot);
+}
+
+.pub-tree-name {
+min-width: 0;
+overflow: hidden;
+text-overflow: ellipsis;
+white-space: nowrap;
+}
+
+.pub-tree-row.is-folder .pub-tree-name {
+font-weight: 650;
+}
+
+.pub-tree-meta {
+flex: none;
+margin-left: auto;
+padding-left: 10px;
+color: var(--subtle);
+font: 500 10.5px/1 "Cascadia Mono", Consolas, monospace;
+}
+
+.pub-tree-meta.is-empty {
+opacity: .55;
+}
+
+.pub-tree-error {
+color: var(--hot);
+}
+
+.pub-tree-truncated {
+margin: 8px 6px 2px !important;
+color: var(--warn);
+}
 .btn {
   position: relative;
   display: inline-flex;
