@@ -78,6 +78,17 @@ fn client() -> reqwest::Client {
         .unwrap_or_default()
 }
 
+/// Cliente para bajar archivos del origen (EC2): timeout amplio en vez de los
+/// 20 s del cliente normal, porque un jar grande puede tardar mas.
+fn download_client() -> reqwest::Client {
+    reqwest::Client::builder()
+        .connect_timeout(std::time::Duration::from_secs(20))
+        .timeout(std::time::Duration::from_secs(600))
+        .pool_max_idle_per_host(8)
+        .build()
+        .unwrap_or_default()
+}
+
 fn authed(token: &str) -> HeaderMap {
     let mut h = HeaderMap::new();
     if let Ok(v) = HeaderValue::from_str(&format!("Bearer {}", token)) {
@@ -415,7 +426,6 @@ pub async fn instance_manifest_paths(
     Ok(out)
 }
 
-#[allow(dead_code)] // fallback al endpoint viejo /instances/file si hiciera falta
 pub async fn instance_download_file(token: &str, slug: &str, rel_path: &str) -> Result<Vec<u8>, String> {
     ensure_base().await;
 
@@ -424,7 +434,7 @@ pub async fn instance_download_file(token: &str, slug: &str, rel_path: &str) -> 
         .map(|seg| percent_encoding::utf8_percent_encode(seg, percent_encoding::NON_ALPHANUMERIC).to_string())
         .collect::<Vec<_>>()
         .join("/");
-    let res = client()
+    let res = download_client()
         .get(format!("{}/instances/file/{}/{}", active_base(), slug, encoded))
         .headers(authed(token))
         .send()

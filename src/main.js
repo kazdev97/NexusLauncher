@@ -918,6 +918,108 @@ const pubTreeExpanded = new Set();
 const PUB_TREE_MAX_VISIBLE = 1500;
 let pubTreeRenderQueued = false;
 
+// Persistencia del publisher: carpeta local por slug y archivos desmarcados por
+// instancia+carpeta. localStorage sobrevive a reinicios del launcher.
+const PUB_FOLDER_KEY = "nexus_pub_folders";
+const PUB_UNSELECTED_KEY = "nexus_pub_unselected";
+
+function pubReadStore(key) {
+  try {
+    const raw = localStorage.getItem(key);
+    const value = raw ? JSON.parse(raw) : {};
+    return value && typeof value === "object" && !Array.isArray(value) ? value : {};
+  } catch (e) {
+    return {};
+  }
+}
+
+function pubWriteStore(key, value) {
+  try {
+    localStorage.setItem(key, JSON.stringify(value));
+  } catch (e) { }
+}
+
+function pubNormFolder(folder) {
+  return String(folder || "").trim().replace(/\//g, "\\").replace(/\\+$/, "").toLowerCase();
+}
+
+function pubSelectionKey(slug, folder) {
+  return `${String(slug || "").trim().toLowerCase()}::${pubNormFolder(folder)}`;
+}
+
+function pubSavedFolder(slug) {
+  const key = String(slug || "").trim().toLowerCase();
+  if (!key) return "";
+  return String(pubReadStore(PUB_FOLDER_KEY)[key] || "");
+}
+
+function pubRememberFolder(slug, folder) {
+  const key = String(slug || "").trim().toLowerCase();
+  const value = String(folder || "").trim();
+  if (!key || !value) return;
+  const store = pubReadStore(PUB_FOLDER_KEY);
+  if (store[key] === value) return;
+  store[key] = value;
+  pubWriteStore(PUB_FOLDER_KEY, store);
+}
+
+/// Aplica los archivos que el usuario había desmarcado para esta instancia y
+/// carpeta. Devuelve cuántos se restauraron como desmarcados.
+function pubRestoreSelection() {
+  const slug = (($("pub-slug") || {}).value || "").trim();
+  const folder = (($("pub-folder") || {}).value || "").trim();
+  if (!slug || !folder || !pubTreeFiles.length) return 0;
+  const saved = pubReadStore(PUB_UNSELECTED_KEY)[pubSelectionKey(slug, folder)];
+  if (!Array.isArray(saved) || !saved.length) return 0;
+  const drop = new Set(saved.map((p) => String(p).replace(/\\/g, "/")));
+  let restored = 0;
+  for (const file of pubTreeFiles) {
+    if (!drop.has(file.path)) continue;
+    file.__selected = false;
+    restored += 1;
+  }
+  if (restored) recalcPubFoldersFromFiles();
+  return restored;
+}
+
+function pubPersistSelection() {
+  const slug = (($("pub-slug") || {}).value || "").trim();
+  const folder = (($("pub-folder") || {}).value || "").trim();
+  if (!slug || !folder) return;
+  const store = pubReadStore(PUB_UNSELECTED_KEY);
+  const key = pubSelectionKey(slug, folder);
+  const unselected = pubTreeFiles.filter((f) => !f.__selected).map((f) => f.path);
+  if (!unselected.length) {
+    if (key in store) {
+      delete store[key];
+      pubWriteStore(PUB_UNSELECTED_KEY, store);
+    }
+    return;
+  }
+  store[key] = unselected;
+  pubWriteStore(PUB_UNSELECTED_KEY, store);
+}
+
+async function pubResolveFolderForInstance(inst) {
+  const slug = String((inst && inst.slug) || "").trim().toLowerCase();
+  if (!slug) return "";
+  const saved = pubSavedFolder(slug);
+  if (saved) return saved;
+  let list = Array.isArray(instances) ? instances : [];
+  if (!list.length) {
+    try { list = await call("instances_list", {}); } catch (e) { list = []; }
+  }
+  const norm = (value) => String(value || "").replace(/[\\/]+$/, "").toLowerCase();
+  const manifestHit = list.find((i) => String(i.manifest_url || "").toLowerCase().includes(`/instances/manifest/${slug}`));
+  const dirHit = list.find((i) => {
+    const dir = norm(i.instance_dir);
+    return dir.endsWith("\\" + slug) || dir.endsWith("/" + slug);
+  });
+  const nameHit = list.find((i) => String(i.name || "").toLowerCase() === slug)
+    || list.find((i) => String(i.name || "").toLowerCase() === String((inst && inst.name) || "").toLowerCase());
+  return (manifestHit || dirHit || nameHit || {}).instance_dir || "";
+}
+
 function pubFmtSize(size) {
 if (!size || size < 0) return "0 KB";
 if (size >= 1024 * 1024 * 1024) return `${(size / (1024 * 1024 * 1024)).toFixed(2)} GB`;
@@ -1166,11 +1268,13 @@ file.__selected = !!value;
 if (value) pubTreeSelected.add(path);
 else pubTreeSelected.delete(path);
 recalcPubFoldersFromFiles();
+pubPersistSelection();
 }
 
 function setPubFolderSelection(node, value) {
 pubTreeSelectAllNode(node, !!value);
 recalcPubFoldersFromFiles();
+pubPersistSelection();
 }
 
 function togglePubFolder(path) {
@@ -1192,6 +1296,7 @@ renderPubTree();
 function setAllPubFiles(value) {
 for (const file of pubTreeFiles) file.__selected = !!value;
 recalcPubFoldersFromFiles();
+pubPersistSelection();
 pubSetRenderScheduled();
 }
 
@@ -1236,6 +1341,7 @@ return item;
 });
 pubTreeRoot = walk(Array.isArray(nodes) ? nodes : [], []);
 recalcPubFoldersFromFiles();
+return pubRestoreSelection();
 }
 
 function setPubFilesStatus(message, isError) {
@@ -1248,6 +1354,8 @@ async function scanVpsPublishFiles(folder) {
 const box = $("pub-files-list");
 if (!box) return;
 const target = (folder || (($("pub-folder") || {}).value || "")).trim();
+const slug = (($("pub-slug") || {}).value || "").trim();
+if (target && slug) pubRememberFolder(slug, target);
 resetPubTreeState();
 renderPubTree();
 setPubFilesStatus("Escaneando la carpeta…", false);
@@ -1262,7 +1370,7 @@ if (searchInput) searchInput.value = "";
 try {
 status("pub-status", "Escaneando archivos locales…");
 const tree = await call("vps_publisher_scan", { path: target });
-hydratePubTree(tree || []);
+const restored = hydratePubTree(tree || []);
 const files = pubTreeFiles;
 if (!files.length) {
 setPubFilesStatus("No se encontraron archivos en esta carpeta.", false);
@@ -1274,7 +1382,7 @@ for (const f of pubTreeFolders) {
 if (!f.path.includes("/")) pubTreeExpanded.add(f.path);
 }
 renderPubTree();
-status("pub-status", `${files.length} archivo(s) en ${pubTreeFolders.length} carpeta(s). Todos marcados: desactiva lo que no quieras subir.`);
+status("pub-status", `${files.length} archivo(s) en ${pubTreeFolders.length} carpeta(s).${restored ? ` ${restored} desmarcado(s) recordados.` : " Todos marcados: desactiva lo que no quieras subir."}`);
 } catch (e) {
 resetPubTreeState();
 renderPubTree();
@@ -1369,6 +1477,15 @@ function bindPublisher() {
         if (mcSel && found.mc_version) mcSel.value = found.mc_version;
         if (loaderSel && found.loader) loaderSel.value = found.loader;
         await loadLoaderVersionsForPublish(found.loader_version || "");
+        const folder = await pubResolveFolderForInstance(found);
+        if (folder && folderInput) {
+          folderInput.value = folder;
+          pubRememberFolder(slug, folder);
+          await scanVpsPublishFiles(folder);
+        } else {
+          if (folderInput) folderInput.value = "";
+          status("pub-status", "No encontré la carpeta local de esta instancia. Usa Examinar… para elegirla una vez.");
+        }
       } else {
         if ($("pub-name")) $("pub-name").value = "";
         if ($("pub-slug")) $("pub-slug").value = "";
@@ -1381,6 +1498,11 @@ function bindPublisher() {
 
   if (mcSel) mcSel.addEventListener("change", () => loadLoaderVersionsForPublish());
   if (loaderSel) loaderSel.addEventListener("change", () => loadLoaderVersionsForPublish());
+
+  if (folderInput) folderInput.addEventListener("change", () => {
+    const slug = (($("pub-slug") || {}).value || "").trim();
+    if (slug) pubRememberFolder(slug, folderInput.value);
+  });
 
   const browseBtn = $("btn-pub-browse");
   if (browseBtn) browseBtn.addEventListener("click", async () => {
@@ -1463,6 +1585,10 @@ const iconPickBtn = $("btn-pub-icon");
     const folder = ((folderInput && folderInput.value) || "").trim();
     // La selección vive en el árbol: se respeta lo que el usuario haya desmarcado.
 const files = pubTreeFiles.filter((f) => pubTreeSelected.has(f.path)).map((f) => f.path);
+    if (folder && slug) {
+      pubRememberFolder(slug, folder);
+      pubPersistSelection();
+    }
 
     if (!name || !slug) { status("pub-status", "Define el nombre y el slug de la instancia."); return; }
     if (!mcVersion || !loaderVersion) { status("pub-status", "Selecciona la versión de Minecraft y del loader."); return; }
@@ -1490,6 +1616,7 @@ const files = pubTreeFiles.filter((f) => pubTreeSelected.has(f.path)).map((f) =>
  partes.push(`${res.uploaded} subido(s)`);
  if (res.unchanged) partes.push(`${res.unchanged} sin cambios`);
  if (res.removed) partes.push(`${res.removed} eliminado(s)`);
+ if (res.skipped) partes.push(`${res.skipped} omitido(s)`);
  } else {
  partes.push(`${files.length} archivo(s)`);
  }

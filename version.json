@@ -1,5 +1,5 @@
 {
-  "version": "0.1.12p6",
-  "notes": "Revision 0.1.12p6: publisher con arbol de carpetas, busqueda y exclusiones; publicacion con timeout ampliado y errores detallados.",
+  "version": "0.1.12p7",
+  "notes": "Revision 0.1.12p7: publisher ignora backups temporales y rutas borradas; recuerda carpeta local y seleccion por instancia; reintenta archivos con sha256 distinto contra el origen.",
   "url": "https://raw.githubusercontent.com/kazdev97/NexusLauncher/main/builds/nexuslauncher.exe"
 }

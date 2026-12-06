@@ -34,6 +34,19 @@ fn is_ignored_dir(name: &str) -> bool {
  )
 }
 
+/// Archivos que nunca se publican: copias de seguridad y temporales que no
+/// forman parte del modpack (`.bak`, `.tmp`, `.part`, etc.).
+fn is_ignored_file(name: &str) -> bool {
+    let lower = name.to_ascii_lowercase();
+    if matches!(lower.as_str(), ".ds_store" | "thumbs.db" | "desktop.ini") {
+        return true;
+    }
+    [".bak", ".tmp", ".temp", ".part", ".crdownload", ".swp", ".swo"]
+        .iter()
+        .any(|ext| lower.ends_with(ext))
+        || lower.ends_with('~')
+}
+
 fn build_vps_tree(root: &Path, dir: &Path) -> Result<Vec<VpsTreeNode>, String> {
     let mut dirs = Vec::new();
     let mut files = Vec::new();
@@ -60,6 +73,9 @@ fn build_vps_tree(root: &Path, dir: &Path) -> Result<Vec<VpsTreeNode>, String> {
                 size: None,
             });
         } else if file_type.is_file() {
+            if is_ignored_file(&name) {
+                continue;
+            }
             let rel = p.strip_prefix(root).map_err(|e| e.to_string())?;
             files.push(VpsTreeNode {
                 name,
@@ -104,6 +120,53 @@ pub async fn vps_instances_list() -> Result<serde_json::Value, String> {
 const PUBLISH_BATCH_BYTES: usize = 96 * 1024 * 1024;
 /// Tope de archivos por lote, para no inflar el JSON con miles de archivos pequenos.
 const PUBLISH_BATCH_FILES: usize = 500;
+/// Resultado de validar la seleccion del publicador contra el disco.
+struct PublishSelection {
+    files: Vec<String>,
+    skipped_missing: Vec<String>,
+    skipped_ignored: Vec<String>,
+}
+
+/// Normaliza las rutas elegidas en el panel y descarta las que ya no existen
+/// (por ejemplo, un `.bak` borrado despues de escanear la carpeta). Asi una
+/// seleccion obsoleta no aborta la publicacion: esas rutas se tratan como
+/// retiradas y el manifiesto remoto se reconstruye sin ellas.
+fn prepare_publish_selection(root: &Path, files: &[String]) -> Result<PublishSelection, String> {
+    let mut selected = Vec::with_capacity(files.len());
+    let mut skipped_missing = Vec::new();
+    let mut skipped_ignored = Vec::new();
+    let mut seen = std::collections::HashSet::new();
+    for raw in files {
+        let rel = raw.replace('\\', "/");
+        let rel_path = Path::new(&rel);
+        if rel_path.is_absolute()
+            || rel_path.components().any(|c| matches!(c, Component::ParentDir))
+        {
+            return Err(format!("Ruta relativa invalida: {}", raw));
+        }
+        let name = rel_path
+            .file_name()
+            .map(|n| n.to_string_lossy())
+            .unwrap_or_default();
+        if is_ignored_file(&name) {
+            skipped_ignored.push(rel);
+            continue;
+        }
+        if !root.join(&rel).is_file() {
+            skipped_missing.push(rel);
+            continue;
+        }
+        if seen.insert(rel.clone()) {
+            selected.push(rel);
+        }
+    }
+    Ok(PublishSelection {
+        files: selected,
+        skipped_missing,
+        skipped_ignored,
+    })
+}
+
 #[tauri::command]
 pub async fn vps_instance_publish(
     app: tauri::AppHandle,
@@ -124,17 +187,21 @@ pub async fn vps_instance_publish(
     let root = PathBuf::from(&folder);
     let icon_value = icon.as_deref().unwrap_or("").to_string();
 
-    // Validar las rutas antes de tocar nada en el servidor.
-    let mut selected: Vec<String> = Vec::with_capacity(files.len());
-    for rel in files {
-        let rel_path = Path::new(&rel);
-        if rel_path.is_absolute()
-            || rel_path.components().any(|c| matches!(c, Component::ParentDir))
-        {
-            return Err(format!("Ruta relativa invalida: {}", rel));
-        }
-        selected.push(rel.replace('\\', "/"));
+    // Validar las rutas antes de tocar nada en el servidor. Las rutas que ya
+    // no existen (por ejemplo un .bak borrado tras escanear) o que son
+    // backups/temporales se omiten; si estaban publicadas, el bloque de abajo
+    // las trata como retiradas y reconstruye la instancia sin ellas.
+    let selection = prepare_publish_selection(&root, &files)?;
+    let skipped_ignored = selection.skipped_ignored.len();
+    let skipped_missing = selection.skipped_missing.len();
+    let skipped = skipped_ignored + skipped_missing;
+    if selection.files.is_empty() {
+        return Err(format!(
+            "No queda ningun archivo publicable: {} temporal(es)/backup y {} inexistente(s). Vuelve a revisar la carpeta.",
+            skipped_ignored, skipped_missing
+        ));
     }
+    let selected = selection.files;
     let selected_set: std::collections::HashSet<String> = selected.iter().cloned().collect();
     let total = selected.len();
     let total_bytes: u64 = selected
@@ -154,6 +221,19 @@ pub async fn vps_instance_publish(
         &icon_value,
     )
     .await?;
+
+    if skipped > 0 {
+        let _ = app.emit(
+            "publish/progress",
+            serde_json::json!({
+                "percent": 0,
+                "message": format!(
+                    "Omitiendo {} archivo(s) temporal(es) o ya inexistente(s)…",
+                    skipped
+                ),
+            }),
+        );
+    }
 
     // El VPS fusiona el manifiesto por ruta: un archivo que se quita de la
     // seleccion seguiria publicado indefinidamente. No hay endpoint para borrar
@@ -198,7 +278,8 @@ pub async fn vps_instance_publish(
 
     for rel in &selected {
         let full = root.join(rel);
-        let bytes = std::fs::read(&full).map_err(|e| format!("{}: {}", rel, e))?;
+        let bytes =
+            std::fs::read(&full).map_err(|e| format!("No se pudo leer {}: {}", rel, e))?;
         let sha = sha256_hex(&bytes);
         let up_to_date = current
             .get(rel)
@@ -284,6 +365,9 @@ pub async fn vps_instance_publish(
     if !removed.is_empty() {
         resumen = format!("{}, {} eliminado(s)", resumen, removed.len());
     }
+    if skipped > 0 {
+        resumen = format!("{}, {} omitido(s)", resumen, skipped);
+    }
     let _ = app.emit(
         "publish/progress",
         serde_json::json!({ "percent": 100, "message": format!("Publicación completada: {}", resumen) }),
@@ -296,6 +380,7 @@ pub async fn vps_instance_publish(
         "uploaded": uploaded,
         "unchanged": unchanged,
         "removed": removed.len(),
+        "skipped": skipped,
         "rebuilt": rebuilt,
         "batches": batches,
         "version": last
@@ -496,7 +581,27 @@ pub async fn vps_apply_dir(
                             crate::downloader::sha256_file(&dest).map(|h| h == sha).unwrap_or(false)
                         };
                         if !ok {
-                            errors.push(format!("{rel}: sha256 no coincide"));
+                            // CloudFront puede conservar en un PoP una version
+                            // vieja de una ruta republicada. Se reintenta contra
+                            // la API (disco del VPS), que no pasa por el CDN.
+                            on_status(format!("Reintentando {rel} sin cache…"));
+                            match api::instance_download_file(&token, slug, &rel).await {
+                                Ok(bytes) if sha256_hex(&bytes) == sha => {
+                                    match std::fs::write(&dest, &bytes) {
+                                        Ok(()) if existed => replaced.push(rel),
+                                        Ok(()) => downloaded.push(rel),
+                                        Err(e) => errors.push(format!(
+                                            "{rel}: no se pudo guardar la copia del origen: {e}"
+                                        )),
+                                    }
+                                }
+                                Ok(_) => {
+                                    errors.push(format!("{rel}: sha256 no coincide (CDN y origen)"))
+                                }
+                                Err(e) => errors.push(format!(
+                                    "{rel}: sha256 no coincide; origen: {e}"
+                                )),
+                            }
                         } else if existed {
                             replaced.push(rel);
                         } else {
@@ -688,6 +793,52 @@ mod tree_tests {
         let _ = std::fs::remove_dir_all(&root);
         std::fs::create_dir_all(&root).unwrap();
         assert!(build_vps_tree(&root, &root).unwrap().is_empty());
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn skips_backup_and_temp_files() {
+        let root = make_sample("junkfiles");
+        for rel in [
+            "mods/jei.jar.bak",
+            "mods/jei.jar.pre-cleanup-20261205.bak",
+            "mods/jei.jar.tmp",
+            "mods/jei.jar~",
+            "Thumbs.db",
+            "desktop.ini",
+        ] {
+            std::fs::write(root.join(rel), b"junk").unwrap();
+        }
+        let tree = build_vps_tree(&root, &root).unwrap();
+        let mods = tree.iter().find(|n| n.name == "mods").unwrap();
+        assert_eq!(names(mods.children.as_ref().unwrap()), vec!["jei.jar"]);
+        let tops = names(&tree);
+        assert!(!tops.contains(&"Thumbs.db".to_string()));
+        assert!(!tops.contains(&"desktop.ini".to_string()));
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn publish_selection_skips_missing_junk_and_duplicates() {
+        let root = make_sample("publishselect");
+        let files = vec![
+            "mods/jei.jar".to_string(),
+            "mods/jei.jar".to_string(),
+            "mods/jei.jar.bak".to_string(),
+            "mods/borrado.jar".to_string(),
+        ];
+        let sel = prepare_publish_selection(&root, &files).unwrap();
+        assert_eq!(sel.files, vec!["mods/jei.jar"]);
+        assert_eq!(sel.skipped_missing, vec!["mods/borrado.jar"]);
+        assert_eq!(sel.skipped_ignored, vec!["mods/jei.jar.bak"]);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn publish_selection_rejects_parent_paths() {
+        let root = make_sample("publishescape");
+        let err = prepare_publish_selection(&root, &["../fuera.jar".to_string()]);
+        assert!(err.is_err());
         let _ = std::fs::remove_dir_all(&root);
     }
 }
