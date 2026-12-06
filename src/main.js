@@ -729,7 +729,14 @@ function bindAdmin() {
     try {
       const states = await call("auto_sync_check", {}) || [];
       const pending = states.filter((s) => !s.error && !s.up_to_date && s.change_count > 0);
-      status("sync-all-status", pending.length ? "Pendientes: " + pending.map((s) => s.name).join(", ") : "Todo al día.");
+      const failed = states.filter((s) => s.error);
+      if (pending.length) {
+        status("sync-all-status", "Pendientes: " + pending.map((s) => `${s.name} (${s.change_count})`).join(", ") + (failed.length ? " · Errores: " + failed.map((s) => `${s.name}: ${s.error}`).join("; ") : ""));
+      } else if (failed.length) {
+        status("sync-all-status", "Error comprobando: " + failed.map((s) => `${s.name}: ${s.error}`).join("; "));
+      } else {
+        status("sync-all-status", "Todo al día.");
+      }
     } catch (e) { status("sync-all-status", e.message); }
   });
   const sel = $("launcher-theme-select");
@@ -1596,6 +1603,7 @@ const files = pubTreeFiles.filter((f) => pubTreeSelected.has(f.path)).map((f) =>
     if (!pubTreeFiles.length) { status("pub-status", "Revisa los archivos de la carpeta antes de publicar."); return; }
  if (!files.length) { status("pub-status", "Marca al menos un archivo o carpeta para publicar."); return; }
 
+    const partialUpdate = !!($("pub-partial") && $("pub-partial").checked);
     submitBtn.disabled = true;
     submitBtn.textContent = "Publicando en VPS…";
     status("pub-status", `Subiendo ${files.length} archivo(s) a ${slug}…`);
@@ -1610,6 +1618,7 @@ const files = pubTreeFiles.filter((f) => pubTreeSelected.has(f.path)).map((f) =>
         loaderVersion,
         icon: pubIconDataUrl,
         files,
+        partialUpdate,
       });
       const partes = [];
  if (res && res.uploaded != null) {
@@ -1620,6 +1629,7 @@ const files = pubTreeFiles.filter((f) => pubTreeSelected.has(f.path)).map((f) =>
  } else {
  partes.push(`${files.length} archivo(s)`);
  }
+ if (partialUpdate) partes.push("modo parcial");
  const aviso = res && res.rebuilt ? " — se reconstruyo la instancia para quitar los archivos retirados" : "";
  status("pub-status", `Instancia "${slug}" publicada: ${partes.join(", ")}${aviso}.`);
       await loadPublishUI();
@@ -1709,7 +1719,7 @@ if (refreshInstancesBtn) {
     try {
       await loadWhitelist().catch(() => { });
       await loadInstances();
-      await runAutoSync(false);
+      await runAutoSync(false, true);
     } finally {
       refreshInstancesBtn.disabled = false;
       refreshInstancesBtn.innerHTML = `${uiIcon("refresh")}Buscar actualizaciones`;
@@ -1806,15 +1816,22 @@ async function installFromSourceDemo(item) {
   loadInstances();
 }
 
-async function runAutoSync(autoApply) {
+async function runAutoSync(autoApply, showStatus = false) {
   let states;
   try {
     states = await call("auto_sync_check", {});
   } catch (e) {
+    if (showStatus) status("instances-status", "Error comprobando actualizaciones: " + (e.message || e));
     return;
   }
-  const pending = (states || []).filter((s) =>
-    !s.error && !s.up_to_date && s.change_count > 0);
+  const accessible = (states || []).filter((s) => canAccessInstance(s.name));
+  const pending = accessible.filter((s) => !s.error && !s.up_to_date && s.change_count > 0);
+  const failed = accessible.filter((s) => s.error);
+  if (failed.length > 0 && showStatus) {
+    status("instances-status", "Error comprobando: " + failed.map((s) => `${s.name}: ${s.error}`).join(" · "));
+  } else if (showStatus && pending.length === 0) {
+    status("instances-status", "✔ Todas las instancias están al día.");
+  }
   const banner = $("updates-banner");
   if (pending.length > 0) {
     banner.innerHTML = `

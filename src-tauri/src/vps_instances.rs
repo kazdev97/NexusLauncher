@@ -109,8 +109,15 @@ pub async fn vps_publisher_scan(path: String) -> Result<Vec<VpsTreeNode>, String
 
 #[tauri::command]
 pub async fn vps_instances_list() -> Result<serde_json::Value, String> {
-    let token = api::load_token().ok_or("No hay sesion del VPS")?;
-    api::instances_list(&token).await
+    let token = api::ensure_token().await?;
+    match api::instances_list(&token).await {
+        Ok(v) => Ok(v),
+        Err(e) if e.contains("401") => {
+            let fresh = api::refresh_token().await?;
+            api::instances_list(&fresh).await
+        }
+        Err(e) => Err(e),
+    }
 }
 
 /// El VPS corta los cuerpos de peticion por encima de 150 MB y responde 502.
@@ -179,11 +186,13 @@ pub async fn vps_instance_publish(
     loader_version: String,
     icon: Option<String>,
     files: Vec<String>,
+    partial_update: Option<bool>,
 ) -> Result<serde_json::Value, String> {
     if files.is_empty() {
         return Err("Selecciona al menos un archivo".into());
     }
-    let token = api::load_token().ok_or("No hay sesion del VPS")?;
+    let partial = partial_update.unwrap_or(false);
+    let token = api::ensure_token().await?;
     let root = PathBuf::from(&folder);
     let icon_value = icon.as_deref().unwrap_or("").to_string();
 
@@ -235,16 +244,20 @@ pub async fn vps_instance_publish(
         );
     }
 
-    // El VPS fusiona el manifiesto por ruta: un archivo que se quita de la
-    // seleccion seguiria publicado indefinidamente. No hay endpoint para borrar
-    // una ruta suelta, asi que cuando sobran archivos se reconstruye la instancia.
+    // El VPS fusiona el manifiesto por ruta: en modo parcial solo subimos o
+    // actualizamos lo seleccionado sin borrar el resto del manifiesto remoto.
+    // En modo completo, si sobran rutas en el VPS, se reconstruye la instancia.
     let mut current = api::instance_manifest_paths(&token, &slug).await?;
-    let removed: Vec<String> = current
-        .keys()
-        .filter(|p| !selected_set.contains(*p))
-        .cloned()
-        .collect();
-    let rebuilt = !removed.is_empty();
+    let removed: Vec<String> = if partial {
+        Vec::new()
+    } else {
+        current
+            .keys()
+            .filter(|p| !selected_set.contains(*p))
+            .cloned()
+            .collect()
+    };
+    let rebuilt = !partial && !removed.is_empty();
     if rebuilt {
         let _ = app.emit(
             "publish/progress",
@@ -393,7 +406,7 @@ pub async fn vps_instance_publish(
 
 #[tauri::command]
 pub async fn vps_instance_delete(slug: String) -> Result<(), String> {
-    let token = api::load_token().ok_or("No hay sesion del VPS")?;
+    let token = api::ensure_token().await?;
     api::instance_delete(&token, &slug).await
 }
 
@@ -463,9 +476,21 @@ fn prune_empty_dirs(base: &Path) {
         let _ = std::fs::remove_dir(&dir);
     }
 }
+async fn fetch_manifest_with_refresh(slug: &str) -> Result<(String, serde_json::Value), String> {
+    let token = api::ensure_token().await?;
+    match api::instance_manifest(&token, slug).await {
+        Ok(m) => Ok((token, m)),
+        Err(e) if e.contains("401") || e.contains("403") => {
+            let fresh = api::refresh_token().await?;
+            let m = api::instance_manifest(&fresh, slug).await?;
+            Ok((fresh, m))
+        }
+        Err(e) => Err(e),
+    }
+}
+
 pub async fn vps_check_dir(dir: &Path, slug: &str) -> Result<crate::sync::SyncDiff, String> {
-    let token = api::load_token().ok_or("No hay sesion del VPS")?;
-    let manifest = api::instance_manifest(&token, slug).await?;
+    let (_token, manifest) = fetch_manifest_with_refresh(slug).await?;
     let version = manifest["version"].as_u64().unwrap_or(1).to_string();
     let files = manifest["files"].as_array().cloned().unwrap_or_default();
 
@@ -514,8 +539,7 @@ pub async fn vps_apply_dir(
     on_status: &mut (dyn FnMut(String) + Send),
     on_progress: &mut (dyn FnMut(u32, String) + Send),
 ) -> Result<crate::sync::SyncResult, String> {
-    let token = api::load_token().ok_or("No hay sesion del VPS")?;
-    let manifest = api::instance_manifest(&token, slug).await?;
+    let (token, manifest) = fetch_manifest_with_refresh(slug).await?;
     let version = manifest["version"].as_u64().unwrap_or(1).to_string();
     let files = manifest["files"].as_array().cloned().unwrap_or_default();
 

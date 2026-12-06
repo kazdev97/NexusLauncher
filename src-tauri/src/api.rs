@@ -168,6 +168,35 @@ pub fn cached_access() -> Vec<String> {
     Settings::load().api_access
 }
 
+/// Garantiza un token JWT del VPS (usa el cacheado o intercambia el token de Microsoft).
+pub async fn ensure_token() -> Result<String, String> {
+    if let Some(t) = load_token() {
+        return Ok(t);
+    }
+    refresh_token().await
+}
+
+/// Fuerza la obtención de un JWT nuevo del VPS usando la sesión de Microsoft.
+pub async fn refresh_token() -> Result<String, String> {
+    clear_session();
+    let store = crate::config::AccountStore::load();
+    if let Some(acc) = store.selected() {
+        if !acc.access_token.trim().is_empty() {
+            if let Ok(session) = login_with_microsoft(&acc.access_token).await {
+                save_session(&session);
+                return Ok(session.token);
+            }
+        }
+    }
+    if let Some(fresh) = crate::auth::refresh_selected_account().await {
+        if let Ok(session) = login_with_microsoft(&fresh.access_token).await {
+            save_session(&session);
+            return Ok(session.token);
+        }
+    }
+    Err("No hay sesion del VPS".into())
+}
+
 pub async fn whitelist_get(token: &str) -> Result<serde_json::Value, String> {
     ensure_base().await;
 

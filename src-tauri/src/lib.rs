@@ -405,9 +405,15 @@ async fn auto_sync_check() -> Result<Vec<sync::InstanceUpdateState>, String> {
 
 #[tauri::command]
 async fn auto_sync_apply(app: tauri::AppHandle) -> Result<sync::AutoSyncSummary, String> {
-    require_admin()?;
+    let store = AccountStore::load();
+    if store.mode == "offline" || store.selected_id.trim().is_empty() {
+        return Err("Inicia sesión con Microsoft para actualizar.".to_string());
+    }
+    let account = store
+        .selected()
+        .ok_or_else(|| "Inicia sesión con Microsoft para actualizar.".to_string())?;
     let handle = app.clone();
-    sync::auto_sync_all(&mut |status| {
+    sync::auto_sync_all_for_uuid(&account.id, &mut |status| {
         let _ = handle.emit("sync/status", status);
     })
     .await

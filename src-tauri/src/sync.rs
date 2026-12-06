@@ -1351,11 +1351,30 @@ pub struct AutoSyncSummary {
 pub async fn auto_sync_all(
     on_status: &mut (dyn FnMut(String) + Send),
 ) -> Result<AutoSyncSummary, String> {
+    auto_sync_all_filtered(None, on_status).await
+}
+
+pub async fn auto_sync_all_for_uuid(
+    uuid: &str,
+    on_status: &mut (dyn FnMut(String) + Send),
+) -> Result<AutoSyncSummary, String> {
+    auto_sync_all_filtered(Some(uuid), on_status).await
+}
+
+async fn auto_sync_all_filtered(
+    uuid: Option<&str>,
+    on_status: &mut (dyn FnMut(String) + Send),
+) -> Result<AutoSyncSummary, String> {
     let states = auto_check_all().await?;
     let mut applied = Vec::new();
     let mut already = Vec::new();
     let mut errors = Vec::new();
     for st in states {
+        if let Some(u) = uuid {
+            if !crate::whitelist::can_access(u, &st.name) {
+                continue;
+            }
+        }
         if let Some(e) = st.error {
             errors.push(format!("{}: {e}", st.name));
             continue;
