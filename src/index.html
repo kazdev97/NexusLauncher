@@ -272,13 +272,13 @@ fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" />
               <input id="wl-uuid" placeholder="UUID de Minecraft" />
             </label>
             <label class="span-2">Instancias (separadas por coma, * = todas)
-              <input id="wl-instances" placeholder="*, NaviGay" />
+              <input id="wl-instances" placeholder="*, navigeey" />
             </label>
           </div>
           <div class="row" style="margin: 8px 0 12px 0; gap: 8px;">
             <span class="muted" style="font-size: 11px;">Añadir rápido:</span>
             <button class="btn small ghost" id="btn-wl-pick-all" type="button">Todas (*)</button>
-            <button class="btn small ghost" id="btn-wl-pick-navigay" type="button">NaviGay</button>
+            <span id="wl-quick-instances"></span>
           </div>
           <div class="row" style="margin-top: 10px; gap: 8px;">
             <button class="btn primary" id="btn-add-access">Añadir a la whitelist</button>
@@ -305,6 +305,9 @@ fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" />
             </label>
             <label class="span-2">Descripción (opcional)
               <input id="pub-desc" placeholder="Descripción breve de la instancia" />
+            </label>
+            <label>Etiqueta (opcional)
+              <input id="pub-tag" placeholder="Ej. Ataplaygame" />
             </label>
             <div class="span-2">
               <label style="margin-bottom:6px;">Icono de la instancia (opcional)</label>

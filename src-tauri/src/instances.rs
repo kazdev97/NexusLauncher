@@ -25,6 +25,8 @@ pub struct InstanceMeta {
     pub github_tracked: Vec<String>, // paths gestionados remotamente en el último sync
     #[serde(default)]
     pub icon: String,
+    #[serde(default)]
+    pub tag: String, // etiqueta visible (ej. "Ataplaygame"); vacio = sin etiqueta
 }
 
 impl Default for InstanceMeta {
@@ -48,6 +50,7 @@ impl Default for InstanceMeta {
             github_base_sha: String::new(),
             github_tracked: Vec::new(),
             icon: String::new(),
+            tag: String::new(),
         }
     }
 }
@@ -74,6 +77,7 @@ pub struct InstanceInfo {
     pub github_branch: String,
     pub github_path: String,
     pub icon: String,
+    pub tag: String,
 }
 
 pub fn instance_path(name: &str) -> PathBuf {
@@ -198,6 +202,7 @@ pub fn scan_instances() -> Vec<InstanceInfo> {
                 github_branch: gh_branch,
                 github_path: gh_path,
                 icon: meta.icon.clone(),
+                tag: meta.tag.clone(),
             });
         }
     }
@@ -247,12 +252,152 @@ pub fn create_instance_dir(req: &CreateInstanceRequest) -> Result<PathBuf, Strin
     Ok(dir)
 }
 
-pub fn delete_instance(name: &str) -> Result<(), String> {
-    let dir = instance_path(name);
-    if !dir.exists() {
+/// Localiza la carpeta real de una instancia dentro de `base`.
+/// La tarjeta muestra meta.name, que no siempre coincide con el nombre de
+/// la carpeta (instalaciones antiguas o manuales), asi que se busca primero
+/// por nombre de carpeta y despues por nombre del meta. Solo devuelve hijos
+/// directos de `base`, nunca rutas relativas con `..`.
+fn find_instance_dir_in(base: &Path, name: &str) -> Option<PathBuf> {
+    let entries: Vec<PathBuf> = fs::read_dir(base)
+        .ok()?
+        .flatten()
+        .map(|e| e.path())
+        .filter(|p| p.is_dir())
+        .collect();
+    if let Some(p) = entries
+        .iter()
+        .find(|p| p.file_name().map(|n| n.to_string_lossy() == name).unwrap_or(false))
+    {
+        return Some(p.clone());
+    }
+    entries
+        .iter()
+        .find(|p| load_meta(p).name == name)
+        .cloned()
+}
+
+fn clear_readonly_recursive(dir: &Path) {
+    #[cfg(windows)]
+    {
+        let mut stack = vec![dir.to_path_buf()];
+        while let Some(p) = stack.pop() {
+            if let Ok(md) = fs::metadata(&p) {
+                if md.permissions().readonly() {
+                    let mut perms = md.permissions();
+                    perms.set_readonly(false);
+                    fs::set_permissions(&p, perms).ok();
+                }
+                if md.is_dir() {
+                    if let Ok(rd) = fs::read_dir(&p) {
+                        for e in rd.flatten() {
+                            stack.push(e.path());
+                        }
+                    }
+                }
+            }
+        }
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = dir;
+    }
+}
+
+fn delete_instance_in(base: &Path, name: &str) -> Result<(), String> {
+    let name = name.trim();
+    if name.is_empty() {
         return Err("La instancia no existe".to_string());
     }
-    fs::remove_dir_all(&dir).map_err(|e| format!("eliminar instancia: {e}"))
+    let dir = find_instance_dir_in(base, name)
+        .ok_or_else(|| "La instancia no existe".to_string())?;
+    // remove_dir_all en Windows falla a medias si hay archivos bloqueados o
+    // de solo lectura, y puede parecer que la instancia desaparecio solo
+    // porque se borro el meta. Se limpia el atributo, se reintenta y se
+    // verifica que la carpeta ya no existe antes de darlo por bueno.
+    let mut last_err = String::new();
+    for _ in 0..3 {
+        clear_readonly_recursive(&dir);
+        match fs::remove_dir_all(&dir) {
+            Ok(()) => break,
+            Err(e) => {
+                last_err = e.to_string();
+                if !dir.exists() {
+                    break;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(200));
+            }
+        }
+    }
+    if dir.exists() {
+        return Err(format!(
+            "No se pudo eliminar la carpeta '{}' por completo ({})\nCierra el juego si esta abierto y vuelve a intentarlo.",
+            dir.display(),
+            last_err
+        ));
+    }
+    Ok(())
+}
+
+pub fn delete_instance(name: &str) -> Result<(), String> {
+    delete_instance_in(&instances_dir(), name)
+}
+
+#[cfg(test)]
+mod delete_tests {
+    use super::*;
+
+    fn tmp_root(tag: &str) -> PathBuf {
+        let root = std::env::temp_dir().join(format!("nexus-delete-{}-{tag}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        fs::create_dir_all(&root).unwrap();
+        root
+    }
+
+    fn write_meta(dir: &Path, name: &str) {
+        fs::write(
+            dir.join(INSTANCE_META_FILE),
+            serde_json::json!({ "name": name }).to_string(),
+        )
+        .unwrap();
+    }
+
+    #[test]
+    fn deletes_folder_resolved_by_meta_name() {
+        let root = tmp_root("meta");
+        let base = root.join("instancias");
+        let dir = base.join("FolderX");
+        fs::create_dir_all(dir.join("mods")).unwrap();
+        write_meta(&dir, "Display Name");
+        fs::write(dir.join("mods").join("a.jar"), b"x").unwrap();
+        delete_instance_in(&base, "Display Name").unwrap();
+        assert!(!dir.exists());
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn deletes_by_folder_name_without_meta() {
+        let root = tmp_root("folder");
+        let dir = root.join("NoMeta");
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(dir.join("file.txt"), b"x").unwrap();
+        delete_instance_in(&root, "NoMeta").unwrap();
+        assert!(!dir.exists());
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn missing_instance_errors_and_dotdot_does_not_escape() {
+        let root = tmp_root("missing");
+        let base = root.join("instancias");
+        let outside = root.join("outside");
+        fs::create_dir_all(&base).unwrap();
+        fs::create_dir_all(&outside).unwrap();
+        fs::write(outside.join("keep.txt"), b"x").unwrap();
+        assert!(delete_instance_in(&base, "nope").is_err());
+        assert!(delete_instance_in(&base, "../outside").is_err());
+        assert!(outside.join("keep.txt").exists());
+        let _ = fs::remove_dir_all(&root);
+    }
 }
 
 pub fn touch_last_launched(name: &str) {

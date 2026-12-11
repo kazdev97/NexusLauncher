@@ -185,6 +185,7 @@ pub async fn vps_instance_publish(
     loader: String,
     loader_version: String,
     icon: Option<String>,
+    tag: Option<String>,
     files: Vec<String>,
     partial_update: Option<bool>,
 ) -> Result<serde_json::Value, String> {
@@ -195,6 +196,7 @@ pub async fn vps_instance_publish(
     let token = api::ensure_token().await?;
     let root = PathBuf::from(&folder);
     let icon_value = icon.as_deref().unwrap_or("").to_string();
+    let tag_value = tag.as_deref().unwrap_or("").trim().to_string();
 
     // Validar las rutas antes de tocar nada en el servidor. Las rutas que ya
     // no existen (por ejemplo un .bak borrado tras escanear) o que son
@@ -228,6 +230,7 @@ pub async fn vps_instance_publish(
         &loader,
         &loader_version,
         &icon_value,
+        &tag_value,
     )
     .await?;
 
@@ -276,6 +279,7 @@ pub async fn vps_instance_publish(
             &loader,
             &loader_version,
             &icon_value,
+            &tag_value,
         )
         .await?;
         current.clear();
@@ -722,6 +726,17 @@ pub async fn vps_install_instance(
     on_status("Instalando Minecraft y loader…".to_string());
     on_progress(85, "Instalando Minecraft y loader…".to_string());
     let _ = crate::installer::install_instance(&dir, &mut |_, _| {}).await?;
+    // Etiqueta publicada en el VPS (manifest.tag): se guarda en el meta local.
+    if let Some(token) = api::load_token() {
+        if let Ok(manifest) = api::instance_manifest(&token, slug).await {
+            let t = manifest["tag"].as_str().unwrap_or("").trim().to_string();
+            if !t.is_empty() {
+                let mut meta = crate::instances::load_meta(&dir);
+                meta.tag = t;
+                let _ = crate::instances::save_meta(&dir, &meta);
+            }
+        }
+    }
     on_progress(100, "Instancia lista para jugar".to_string());
     Ok(())
 }

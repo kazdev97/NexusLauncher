@@ -327,6 +327,7 @@ pub async fn instance_upsert(
     loader: &str,
     loader_version: &str,
     icon: &str,
+    tag: &str,
 ) -> Result<(), String> {
     ensure_base().await;
 
@@ -341,6 +342,7 @@ pub async fn instance_upsert(
             "loader": loader,
             "loader_version": loader_version,
             "icon": icon,
+            "tag": tag,
         }))
         .send()
         .await

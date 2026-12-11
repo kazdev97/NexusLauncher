@@ -1272,6 +1272,12 @@ code {
   color: #ffadd0
 }
 
+.theme-chip.tag-chip {
+  border-style: dashed;
+  text-transform: none;
+  letter-spacing: .02em
+}
+
 .theme-sel {
   width: auto !important;
   margin: 0 !important

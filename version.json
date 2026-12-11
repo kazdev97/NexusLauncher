@@ -1,5 +1,5 @@
 {
-  "version": "0.1.12p8",
-  "notes": "Revision 0.1.12p8: refresco automatico de sesion, publicacion parcial sin reconstruir y errores de sincronizacion visibles.",
+  "version": "0.1.12p9",
+  "notes": "Revision 0.1.12p9: el borrado de instancia elimina la carpeta; los texturepacks se activan por defecto; etiqueta visible en las instancias.",
   "url": "https://raw.githubusercontent.com/kazdev97/NexusLauncher/main/builds/nexuslauncher.exe"
 }

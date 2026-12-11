@@ -202,7 +202,7 @@ pub fn can_access(uuid: &str, instance_name: &str) -> bool {
                 if norm_a == target {
                     return true;
                 }
-                if (norm_a == "hallogeey" || norm_a == "navigay") && (target == "hallogeey" || target == "navigay") {
+                if (norm_a == "hallogeey" || norm_a == "navigay" || norm_a == "navigeey") && (target == "hallogeey" || target == "navigay" || target == "navigeey") {
                     return true;
                 }
                 false
@@ -221,7 +221,7 @@ pub fn can_access(uuid: &str, instance_name: &str) -> bool {
         if norm_a == target {
             return true;
         }
-        if (norm_a == "hallogeey" || norm_a == "navigay") && (target == "hallogeey" || target == "navigay") {
+        if (norm_a == "hallogeey" || norm_a == "navigay" || norm_a == "navigeey") && (target == "hallogeey" || target == "navigay" || target == "navigeey") {
             return true;
         }
         false

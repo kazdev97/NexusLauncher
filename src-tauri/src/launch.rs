@@ -624,6 +624,21 @@ fn merge_journeymap_servers(instance_dir: &Path) {
     }
 }
 
+fn local_resourcepack_names(packs_dir: &Path) -> Vec<String> {
+    let mut names: Vec<String> = Vec::new();
+    if let Ok(entries) = fs::read_dir(packs_dir) {
+        for entry in entries.flatten() {
+            let is_dir = entry.file_type().map(|t| t.is_dir()).unwrap_or(false);
+            let name = entry.file_name().to_string_lossy().to_string();
+            if is_dir || name.to_ascii_lowercase().ends_with(".zip") {
+                names.push(name);
+            }
+        }
+    }
+    names.sort();
+    names
+}
+
 fn ensure_default_resourcepacks(instance_dir: &Path) {
     let mut names: Vec<String> = crate::sync::load_manifest_cache(instance_dir)
         .map(|m| m.default_resourcepacks)
@@ -632,6 +647,12 @@ fn ensure_default_resourcepacks(instance_dir: &Path) {
         names = crate::config::DEFAULT_RESOURCE_PACKS.iter().map(|s| s.to_string()).collect();
     }
     let packs_dir = instance_dir.join("resourcepacks");
+    if names.is_empty() {
+        // Sin lista declarada (flujo VPS, que no escribe manifest_cache):
+        // todo texturepack presente en resourcepacks/ se activa por defecto,
+        // igual que hace el packager del flujo general.
+        names = local_resourcepack_names(&packs_dir);
+    }
     let mut wanted: Vec<String> = Vec::new();
     for raw in names {
         let raw = raw.trim().to_string();
@@ -873,4 +894,31 @@ pub fn kill_game() -> Result<(), String> {
 
 pub fn is_running() -> bool {
     LAUNCH_STATE.lock().map(|s| s.process.is_some()).unwrap_or(false)
+}
+
+#[cfg(test)]
+mod resourcepack_tests {
+    use super::*;
+
+    #[test]
+    fn local_packs_include_zips_and_folders_sorted() {
+        let base = std::env::temp_dir().join("nexus-rp-packs-test");
+        let _ = std::fs::remove_dir_all(&base);
+        std::fs::create_dir_all(base.join("packs")).unwrap();
+        std::fs::write(base.join("packs").join("zeta.zip"), b"x").unwrap();
+        std::fs::write(base.join("packs").join("Alpha.ZIP"), b"x").unwrap();
+        std::fs::write(base.join("packs").join("notapack.txt"), b"x").unwrap();
+        std::fs::create_dir_all(base.join("packs").join("folder-pack")).unwrap();
+        assert_eq!(
+            local_resourcepack_names(&base.join("packs")),
+            vec!["Alpha.ZIP", "folder-pack", "zeta.zip"]
+        );
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn local_packs_missing_dir_is_empty() {
+        let missing = std::env::temp_dir().join("nexus-rp-nope-xyz");
+        assert!(local_resourcepack_names(&missing).is_empty());
+    }
 }

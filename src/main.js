@@ -555,7 +555,7 @@ function detectTheme(name) {
   const map = getThemeOverrides();
   if (map[name]) return map[name];
   const n = (name || "").toLowerCase();
-  if (n.includes("ataplay") || n.includes("hallogeey") || n.includes("navigay")) return "ataplay";
+  if (n.includes("ataplay") || n.includes("hallogeey") || n.includes("navigay") || n.includes("navigeey")) return "ataplay";
   if (n.includes("paula")) return "paula";
   return "cyber";
 }
@@ -563,6 +563,11 @@ function themeChip(name) {
   const t = detectTheme(name);
   if (t === "cyber") return "";
   return `<span class="theme-chip theme-${t}">${escapeHtml(THEME_LABELS[t])}</span>`;
+}
+function tagChip(tag) {
+  const t = (tag || "").trim();
+  if (!t) return "";
+  return `<span class="theme-chip tag-chip">${escapeHtml(t)}</span>`;
 }
 // Tema global del launcher: tiñe TODA la UI según la instancia permitida.
 // Usuarios normales: forzado por su acceso. Staff: selector manual + automático.
@@ -667,9 +672,57 @@ function instanceIconHtml(name, icon) {
   return `<div class="icon">${escapeHtml((name || "?").charAt(0).toUpperCase())}</div>`;
 }
 
+async function refreshWlQuickAdd() {
+  const box = $("wl-quick-instances");
+  if (!box) return;
+  let list = Array.isArray(vpsInstancesCache) ? vpsInstancesCache : [];
+  if (!list.length) {
+    try {
+      const res = await call("vps_instances_list", {});
+      list = Array.isArray(res && res.instances) ? res.instances : [];
+      if (list.length) vpsInstancesCache = list;
+    } catch (e) { }
+  }
+  const values = [];
+  for (const inst of list) {
+    const value = String((inst && (inst.slug || inst.name)) || "").trim();
+    if (value) values.push({ value, label: String((inst && inst.name) || value) });
+  }
+  if (!values.length && Array.isArray(instances)) {
+    for (const inst of instances) {
+      const value = String((inst && inst.name) || "").trim();
+      if (value) values.push({ value, label: value });
+    }
+  }
+  box.innerHTML = "";
+  if (!values.length) {
+    const hint = document.createElement("span");
+    hint.className = "muted";
+    hint.style.fontSize = "11px";
+    hint.textContent = "(sin instancias detectadas)";
+    box.appendChild(hint);
+    return;
+  }
+  for (const item of values) {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "btn small ghost";
+    btn.textContent = item.label === item.value ? item.value : item.label + " (" + item.value + ")";
+    btn.title = "Anadir " + item.value + " al campo de instancias";
+    btn.addEventListener("click", () => {
+      const input = $("wl-instances");
+      if (!input) return;
+      const parts = (input.value || "").split(",").map((s) => s.trim()).filter(Boolean).filter((s) => s !== "*" && s.toLowerCase() !== item.value.toLowerCase());
+      parts.push(item.value);
+      input.value = parts.join(", ");
+    });
+    box.appendChild(btn);
+  }
+}
 async function loadWhitelistUI() {
   if (!wl) await loadWhitelist();
   if (!wl) return;
+  refreshWlQuickAdd();
   // Staff
   const staffList = $("staff-list");
   if ($("staff-count")) $("staff-count").textContent = String((wl.staff || []).length);
@@ -790,15 +843,6 @@ function bindAdmin() {
   const wlPickAll = $("btn-wl-pick-all");
   if (wlPickAll && wlInput) wlPickAll.addEventListener("click", () => {
     wlInput.value = "*";
-  });
-  const wlPickHallo = $("btn-wl-pick-navigay") || $("btn-wl-pick-hallogeey");
-  if (wlPickHallo && wlInput) wlPickHallo.addEventListener("click", () => {
-    const parts = (wlInput.value || "").split(",").map((s) => s.trim()).filter(Boolean);
-    if (!parts.includes("NaviGay")) {
-      const filtered = parts.filter((s) => s !== "*");
-      filtered.push("NaviGay");
-      wlInput.value = filtered.join(", ");
-    }
   });
 }
 bindAdmin();
@@ -1480,6 +1524,7 @@ function bindPublisher() {
         if ($("pub-name")) $("pub-name").value = found.name || "";
         if ($("pub-slug")) $("pub-slug").value = found.slug || "";
         if ($("pub-desc")) $("pub-desc").value = found.description || "";
+        if ($("pub-tag")) $("pub-tag").value = found.tag || "";
         setPubIconPreview(found.icon || "", found.name || "");
         if (mcSel && found.mc_version) mcSel.value = found.mc_version;
         if (loaderSel && found.loader) loaderSel.value = found.loader;
@@ -1497,6 +1542,7 @@ function bindPublisher() {
         if ($("pub-name")) $("pub-name").value = "";
         if ($("pub-slug")) $("pub-slug").value = "";
         if ($("pub-desc")) $("pub-desc").value = "";
+        if ($("pub-tag")) $("pub-tag").value = "";
         setPubIconPreview("", "");
       }
       updatePublishSubmitLabel();
@@ -1586,6 +1632,7 @@ const iconPickBtn = $("btn-pub-icon");
     const name = (($("pub-name") || {}).value || "").trim();
     const slug = (($("pub-slug") || {}).value || "").trim();
     const description = (($("pub-desc") || {}).value || "").trim();
+    const tag = (($("pub-tag") || {}).value || "").trim();
     const mcVersion = ((mcSel && mcSel.value) || "").trim();
     const loader = ((loaderSel && loaderSel.value) || "fabric").trim();
     const loaderVersion = (($("pub-loader-version") || {}).value || "").trim();
@@ -1617,6 +1664,7 @@ const files = pubTreeFiles.filter((f) => pubTreeSelected.has(f.path)).map((f) =>
         loader,
         loaderVersion,
         icon: pubIconDataUrl,
+        tag,
         files,
         partialUpdate,
       });
@@ -1753,7 +1801,7 @@ function renderAvailable(list) {
     card.innerHTML = `
       ${instanceIconHtml(item.name, item.icon)}
       <div class="info">
-        <div class="instance-title"><b>${escapeHtml(item.name)}</b>${themeChip(item.name)}
+        <div class="instance-title"><b>${escapeHtml(item.name)}</b>${themeChip(item.name)}${tagChip(item.tag)}
         ${item.installed ? '<span class="badge install">instalada</span>' : ""}</div>
         <div class="sub">${meta}</div>
         ${item.description ? `<div class="instance-description">${escapeHtml(item.description)}</div>` : ""}
@@ -1888,7 +1936,7 @@ function instanceCard(inst) {
   el.innerHTML = `
     ${instanceIconHtml(inst.name, inst.icon)}
     <div class="info">
-      <div class="instance-title"><b>${escapeHtml(inst.name)}</b>${themeChip(inst.name)}${badge}${note}${stateBadge}</div>
+      <div class="instance-title"><b>${escapeHtml(inst.name)}</b>${themeChip(inst.name)}${tagChip(inst.tag)}${badge}${note}${stateBadge}</div>
       <div class="sub"><span>${escapeHtml(inst.loader)} ${escapeHtml(inst.game_version)}</span>
         ${inst.loader_version ? `<span>· ${escapeHtml(inst.loader_version)}</span>` : ""}
         <span>· ${inst.manifest_url ? "sincronización activa" : "instalación local"}</span>
@@ -1913,8 +1961,8 @@ function instanceCard(inst) {
     if (!confirm(`¿Eliminar la instancia '${inst.name}' y todos sus archivos?`)) return;
     try {
       await call("instances_delete", { name: inst.name });
-      loadInstances();
-    } catch (e) { status("instances-status", e.message); }
+      await loadInstances();
+    } catch (e) { status("instances-status", e.message); await loadInstances(); }
   });
   return el;
 }
