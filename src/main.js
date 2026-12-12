@@ -1650,7 +1650,9 @@ const files = pubTreeFiles.filter((f) => pubTreeSelected.has(f.path)).map((f) =>
     if (!pubTreeFiles.length) { status("pub-status", "Revisa los archivos de la carpeta antes de publicar."); return; }
  if (!files.length) { status("pub-status", "Marca al menos un archivo o carpeta para publicar."); return; }
 
-    const partialUpdate = !!($("pub-partial") && $("pub-partial").checked);
+    const scope = (($("pub-scope") || {}).value || "all").trim();
+    const partialUpdate = scope === "custom" || scope === "mods" || scope === "config";
+    try { localStorage.setItem("nexus_pub_scope", scope); } catch (e) { }
     submitBtn.disabled = true;
     submitBtn.textContent = "Publicando en VPS…";
     status("pub-status", `Subiendo ${files.length} archivo(s) a ${slug}…`);
@@ -1666,6 +1668,7 @@ const files = pubTreeFiles.filter((f) => pubTreeSelected.has(f.path)).map((f) =>
         icon: pubIconDataUrl,
         tag,
         files,
+        scope,
         partialUpdate,
       });
       const partes = [];
@@ -1677,7 +1680,8 @@ const files = pubTreeFiles.filter((f) => pubTreeSelected.has(f.path)).map((f) =>
  } else {
  partes.push(`${files.length} archivo(s)`);
  }
- if (partialUpdate) partes.push("modo parcial");
+ if (res && res.scope && res.scope !== "all") partes.push("alcance " + res.scope);
+ else if (partialUpdate) partes.push("modo parcial");
  const aviso = res && res.rebuilt ? " — se reconstruyo la instancia para quitar los archivos retirados" : "";
  status("pub-status", `Instancia "${slug}" publicada: ${partes.join(", ")}${aviso}.`);
       await loadPublishUI();
@@ -1690,6 +1694,7 @@ const files = pubTreeFiles.filter((f) => pubTreeSelected.has(f.path)).map((f) =>
   });
 
 }
+try { const s0 = localStorage.getItem("nexus_pub_scope"); if (s0 && $("pub-scope")) $("pub-scope").value = s0; } catch (e) { }
 bindPublisher();
 let instances = [];
 let currentInstance = null;

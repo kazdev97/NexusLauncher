@@ -373,6 +373,7 @@ pub async fn instance_publish(
     token: &str,
     slug: &str,
     files: Vec<serde_json::Value>,
+    remove: &[String],
 ) -> Result<serde_json::Value, String> {
     ensure_base().await;
 
@@ -385,7 +386,7 @@ pub async fn instance_publish(
     let res = upload
         .post(format!("{}/instances/publish", active_base()))
         .headers(authed(token))
-        .json(&serde_json::json!({ "slug": slug, "files": files }))
+        .json(&serde_json::json!({ "slug": slug, "files": files, "remove": remove }))
         .send()
         .await
         .map_err(|e| e.to_string())?;
@@ -404,6 +405,64 @@ pub async fn instance_publish(
         return Err(format!("El VPS rechazo la publicacion: {}", detail));
     }
     res.json().await.map_err(|e| e.to_string())
+}
+
+pub async fn instance_presign(token: &str, slug: &str, rel: &str) -> Result<String, String> {
+    ensure_base().await;
+    let res = client()
+        .post(format!("{}/instances/presign", active_base()))
+        .headers(authed(token))
+        .json(&serde_json::json!({ "slug": slug, "path": rel }))
+        .send()
+        .await
+        .map_err(|e| e.to_string())?;
+    if !res.status().is_success() {
+        return Err(format!("El VPS no entrego URL de subida para {} ({})", rel, res.status()));
+    }
+    let v: serde_json::Value = res.json().await.map_err(|e| e.to_string())?;
+    v.get("url")
+        .and_then(|u| u.as_str())
+        .map(|s| s.to_string())
+        .ok_or_else(|| "La respuesta de presign no trae url".to_string())
+}
+
+pub async fn instance_register(
+    token: &str,
+    slug: &str,
+    rel: &str,
+    sha256: &str,
+    size: u64,
+) -> Result<serde_json::Value, String> {
+    ensure_base().await;
+    let pub_client = reqwest::Client::builder()
+        .timeout(std::time::Duration::from_secs(600))
+        .build()
+        .map_err(|e| e.to_string())?;
+    let res = pub_client
+        .post(format!("{}/instances/register", active_base()))
+        .headers(authed(token))
+        .json(&serde_json::json!({ "slug": slug, "path": rel, "sha256": sha256, "size": size }))
+        .send()
+        .await
+        .map_err(|e| e.to_string())?;
+    if !res.status().is_success() {
+        return Err(format!("El VPS no registro el archivo grande {} ({})", rel, res.status()));
+    }
+    res.json().await.map_err(|e| e.to_string())
+}
+
+pub async fn upload_presigned(url: &str, bytes: &[u8]) -> Result<(), String> {
+    let res = download_client()
+        .put(url)
+        .header("Content-Type", "application/octet-stream")
+        .body(bytes.to_vec())
+        .send()
+        .await
+        .map_err(|e| e.to_string())?;
+    if !res.status().is_success() {
+        return Err(format!("La subida directa al almacenamiento fallo ({})", res.status()));
+    }
+    Ok(())
 }
 
 pub async fn instance_manifest(token: &str, slug: &str) -> Result<serde_json::Value, String> {

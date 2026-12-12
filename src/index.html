@@ -374,9 +374,14 @@ placeholder="Filtrar carpeta o archivo (ej. mods, .jar, config)" />
 </div>
 </div>
 
-          <label class="row" style="margin-top: 12px; gap: 8px; cursor: pointer; font-size: 13px;">
-            <input type="checkbox" id="pub-partial" />
-            <span>Solo actualizar los archivos marcados (conserva el resto ya publicado en el VPS)</span>
+          <label class="row" style="margin-top: 12px; gap: 8px; font-size: 13px;">
+            <span>Alcance de la actualización:</span>
+            <select id="pub-scope">
+              <option value="all">Todo (el manifiesto queda igual a tu selección)</option>
+              <option value="mods">Solo mods (quita mods sobrantes; no toca configs)</option>
+              <option value="config">Solo config (reemplaza las configs marcadas)</option>
+              <option value="custom">Solo lo marcado (conserva el resto publicado)</option>
+            </select>
           </label>
 
           <div class="row" style="margin-top: 14px;">

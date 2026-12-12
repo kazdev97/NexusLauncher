@@ -125,6 +125,10 @@ pub async fn vps_instances_list() -> Result<serde_json::Value, String> {
 /// por ruta, asi que varios lotes equivalen a una sola publicacion (y reenviar
 /// un lote es idempotente).
 const PUBLISH_BATCH_BYTES: usize = 96 * 1024 * 1024;
+
+/// Archivos por encima de este tamano se suben directo a S3 (URL firmada) en vez
+/// de ir en el lote base64, cuyo cuerpo rechaza el servidor a partir de ~110 MB binarios.
+const LARGE_FILE_BYTES: u64 = 64 * 1024 * 1024;
 /// Tope de archivos por lote, para no inflar el JSON con miles de archivos pequenos.
 const PUBLISH_BATCH_FILES: usize = 500;
 /// Resultado de validar la seleccion del publicador contra el disco.
@@ -188,11 +192,23 @@ pub async fn vps_instance_publish(
     tag: Option<String>,
     files: Vec<String>,
     partial_update: Option<bool>,
+    scope: Option<String>,
 ) -> Result<serde_json::Value, String> {
     if files.is_empty() {
         return Err("Selecciona al menos un archivo".into());
     }
-    let partial = partial_update.unwrap_or(false);
+    let scope_raw = scope.as_deref().unwrap_or("").trim().to_ascii_lowercase();
+    let scope = if !scope_raw.is_empty() {
+        scope_raw
+    } else if partial_update.unwrap_or(false) {
+        "custom".to_string()
+    } else {
+        "all".to_string()
+    };
+    match scope.as_str() {
+        "all" | "mods" | "config" | "custom" => {}
+        _ => return Err(format!("Alcance de publicacion no valido: {}", scope)),
+    }
     let token = api::ensure_token().await?;
     let root = PathBuf::from(&folder);
     let icon_value = icon.as_deref().unwrap_or("").to_string();
@@ -212,7 +228,18 @@ pub async fn vps_instance_publish(
             skipped_ignored, skipped_missing
         ));
     }
-    let selected = selection.files;
+    let mut selected = selection.files;
+    if scope == "mods" {
+        selected.retain(|p| p.starts_with("mods/"));
+        if selected.is_empty() {
+            return Err("En modo 'Solo mods' no hay archivos de mods/ marcados para publicar.".into());
+        }
+    } else if scope == "config" {
+        selected.retain(|p| p.starts_with("config/") || !p.contains('/'));
+        if selected.is_empty() {
+            return Err("En modo 'Solo config' no hay archivos de config/ marcados para publicar.".into());
+        }
+    }
     let selected_set: std::collections::HashSet<String> = selected.iter().cloned().collect();
     let total = selected.len();
     let total_bytes: u64 = selected
@@ -251,17 +278,21 @@ pub async fn vps_instance_publish(
     // actualizamos lo seleccionado sin borrar el resto del manifiesto remoto.
     // En modo completo, si sobran rutas en el VPS, se reconstruye la instancia.
     let mut current = api::instance_manifest_paths(&token, &slug).await?;
-    let removed: Vec<String> = if partial {
-        Vec::new()
-    } else {
-        current
+    let removed: Vec<String> = match scope.as_str() {
+        "all" => current
             .keys()
             .filter(|p| !selected_set.contains(*p))
             .cloned()
-            .collect()
+            .collect(),
+        "mods" => current
+            .keys()
+            .filter(|p| p.starts_with("mods/") && !selected_set.contains(*p))
+            .cloned()
+            .collect(),
+        _ => Vec::new(),
     };
-    let rebuilt = !partial && !removed.is_empty();
-    if rebuilt {
+    let rebuilt = false;
+    if !removed.is_empty() {
         let _ = app.emit(
             "publish/progress",
             serde_json::json!({
@@ -269,24 +300,15 @@ pub async fn vps_instance_publish(
                 "message": format!("Quitando {} archivo(s) retirado(s)…", removed.len()),
             }),
         );
-        api::instance_delete(&token, &slug).await?;
-        api::instance_upsert(
-            &token,
-            &name,
-            &slug,
-            &description,
-            &mc_version,
-            &loader,
-            &loader_version,
-            &icon_value,
-            &tag_value,
-        )
-        .await?;
-        current.clear();
+        api::instance_publish(&token, &slug, Vec::new(), &removed).await?;
+        for rel in &removed {
+            current.remove(rel);
+        }
     }
 
     let mut batch: Vec<serde_json::Value> = Vec::new();
     let mut batch_bytes = 0usize;
+    let mut large_pending: Vec<(String, String, u64)> = Vec::new();
     let mut uploaded = 0usize;
     let mut unchanged = 0usize;
     let mut batches = 0usize;
@@ -305,6 +327,25 @@ pub async fn vps_instance_publish(
 
         if up_to_date {
             unchanged += 1;
+            continue;
+        }
+
+        if bytes.len() as u64 > LARGE_FILE_BYTES {
+            large_pending.push((rel.clone(), sha.clone(), bytes.len() as u64));
+            uploaded += 1;
+            sent_bytes += bytes.len() as u64;
+            let pct = if total_bytes > 0 {
+                ((sent_bytes as f64 / total_bytes as f64) * 100.0).floor() as u32
+            } else {
+                0
+            };
+            let _ = app.emit(
+                "publish/progress",
+                serde_json::json!({
+                    "percent": pct.min(99),
+                    "message": format!("Archivo grande {}: se subira directo al almacenamiento…", rel),
+                }),
+            );
             continue;
         }
 
@@ -332,7 +373,7 @@ pub async fn vps_instance_publish(
             );
             sent_bytes += batch_bytes as u64;
             last = Some(
-                api::instance_publish(&token, &slug, std::mem::take(&mut batch)).await?,
+                api::instance_publish(&token, &slug, std::mem::take(&mut batch), &[]).await?,
             );
             batches += 1;
             batch_bytes = 0;
@@ -353,7 +394,28 @@ pub async fn vps_instance_publish(
                 "message": format!("Subiendo lote {} ({} archivo(s))…", batches + 1, batch.len()),
             }),
         );
-        last = Some(api::instance_publish(&token, &slug, std::mem::take(&mut batch)).await?);
+        last = Some(api::instance_publish(&token, &slug, std::mem::take(&mut batch), &[]).await?);
+        batches += 1;
+    }
+
+    for (rel, sha, size) in &large_pending {
+        let pct = if total_bytes > 0 {
+            ((sent_bytes as f64 / total_bytes as f64) * 100.0).floor() as u32
+        } else {
+            0
+        };
+        let _ = app.emit(
+            "publish/progress",
+            serde_json::json!({
+                "percent": pct.min(99),
+                "message": format!("Subiendo archivo grande {} directo al almacenamiento…", rel),
+            }),
+        );
+        let bytes = std::fs::read(root.join(rel))
+            .map_err(|e| format!("No se pudo leer {}: {}", rel, e))?;
+        let url = api::instance_presign(&token, &slug, rel).await?;
+        api::upload_presigned(&url, &bytes).await?;
+        last = Some(api::instance_register(&token, &slug, rel, sha, *size).await?);
         batches += 1;
     }
 
@@ -399,6 +461,7 @@ pub async fn vps_instance_publish(
         "removed": removed.len(),
         "skipped": skipped,
         "rebuilt": rebuilt,
+        "scope": scope,
         "batches": batches,
         "version": last
             .as_ref()
@@ -423,8 +486,8 @@ fn sha256_hex(bytes: &[u8]) -> String {
 
 /// Mods .jar locales que ya no forman parte de la instancia publicada.
 ///
-/// Solo se miran los .jar dentro de `mods`: el resto de archivos puede ser
-/// config, opciones o datos del jugador y no se toca.
+/// Se miran todos los archivos dentro de `mods` (cualquier extension): lo que
+/// no este en el manifiesto sobra. Fuera de `mods` nunca se borra nada.
 fn extra_local_mods(root: &Path, remote: &std::collections::HashSet<String>) -> Vec<String> {
     let mods = root.join("mods");
     if !mods.is_dir() {
@@ -449,10 +512,7 @@ fn extra_local_mods(root: &Path, remote: &std::collections::HashSet<String>) -> 
             if remote.contains(&rel) {
                 continue;
             }
-            let lower = rel.to_ascii_lowercase();
-            if lower.ends_with(".jar") || lower.ends_with(".jar.disabled") {
-                out.push(rel);
-            }
+            out.push(rel);
         }
     }
     out.sort();

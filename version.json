@@ -1,5 +1,5 @@
 {
-  "version": "0.1.12p9",
-  "notes": "Revision 0.1.12p9: el borrado de instancia elimina la carpeta; los texturepacks se activan por defecto; etiqueta visible en las instancias.",
+  "version": "0.2.0-alpha",
+  "notes": "Revision 0.2.0-alpha: los archivos grandes suben directo al almacenamiento; selector de alcance (todo, solo mods, solo config) que retira rutas sin reconstruir la instancia.",
   "url": "https://raw.githubusercontent.com/kazdev97/NexusLauncher/main/builds/nexuslauncher.exe"
 }
