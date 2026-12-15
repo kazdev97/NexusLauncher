@@ -755,7 +755,25 @@ pub async fn launch_minecraft(
             .unwrap_or_else(|| meta.game_version.clone())
     };
 
-    let mut resolved = resolve_version(&instance_dir, &version_id)?;
+    let mut resolved = match resolve_version(&instance_dir, &version_id) {
+        Ok(r) => r,
+        Err(first_err) => {
+            // Sin el JSON de version no hay nada que validar todavia: reparar primero.
+            let _ = app.emit(
+                "launch/line",
+                LogLine {
+                    line: "[info] Faltan archivos de la instalación, descargando faltantes...".to_string(),
+                    stream: "stdout".to_string(),
+                },
+            );
+            log_launch(&format!("reparando '{instance_name}' tras: {first_err}"));
+            if let Err(e) = repair_launch_files(&instance_dir, &meta).await {
+                log_launch(&format!("reparacion fallida de '{instance_name}': {e}"));
+                return Err(first_err);
+            }
+            resolve_version(&instance_dir, &version_id)?
+        }
+    };
     if let Err(first_err) = validate_launch_files(
         &app,
         instance_name,
