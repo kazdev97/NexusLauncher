@@ -9,6 +9,11 @@ pub const API_BASE: &str = "https://3-18-18-173.sslip.io";
 /// Respaldo: mismo EIP servido por otro resolver de wildcard DNS.
 pub const API_FALLBACK_BASE: &str = "https://3.18.18.173.nip.io";
 
+/// Tercera via de la API: el mismo dominio CloudFront que sirve los archivos del
+/// pack ahora tambien enruta la API al origen EC2 (comportamientos por ruta). Si el
+/// ISP/DNS bloquea los dominios sslip/nip, /health responde por aqui.
+pub const API_CF_BASE: &str = "https://d3vj2te51i4vbu.cloudfront.net";
+
 /// CDN (CloudFront -> S3) desde donde se descargan los archivos del pack.
 /// El manifest y el resto de la API siguen por API_BASE con token.
 pub const CDN_BASE: &str = "https://d3vj2te51i4vbu.cloudfront.net";
@@ -41,7 +46,7 @@ async fn ensure_base() {
     if ACTIVE_BASE.get().is_some() {
         return;
     }
-    for base in [API_BASE, API_FALLBACK_BASE] {
+    for base in [API_BASE, API_FALLBACK_BASE, API_CF_BASE] {
         if let Ok(res) = probe_client().get(format!("{}/health", base)).send().await {
             if res.status().is_success() {
                 let _ = ACTIVE_BASE.set(base);
