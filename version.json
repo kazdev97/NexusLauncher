@@ -1,5 +1,5 @@
 {
-  "version": "0.2.0-release",
-  "notes": "Revision 0.2.0-release: la API tambien se sirve por CloudFront como respaldo; al lanzar, si falta el JSON de version se repara la instalacion y se reintenta.",
+  "version": "0.2.1",
+  "notes": "Revision 0.2.1: seleccion de Java por major exacto (descarga el requerido si solo hay uno mayor); la ruta de Java manual acepta la carpeta del JDK; errores de lanzamiento con la ruta del ejecutable.",
   "url": "https://raw.githubusercontent.com/kazdev97/NexusLauncher/main/builds/nexuslauncher.exe"
 }

@@ -223,8 +223,11 @@ async fn java_resolve(app: tauri::AppHandle, name: String) -> Result<java::JavaI
         let _ = handle.emit("java/progress", status);
     })
     .await?;
-    let major = java::validate_java_executable(&exe, required).unwrap_or(required);
-    Ok(java::JavaInfo { path: exe.to_string_lossy().to_string(), major, is_valid: true })
+    let (major, is_valid) = match java::validate_java_executable(&exe, required) {
+        Ok(m) => (m, true),
+        Err(_) => (required, false),
+    };
+    Ok(java::JavaInfo { path: exe.to_string_lossy().to_string(), major, is_valid })
 }
 
 #[tauri::command]
@@ -235,12 +238,18 @@ async fn java_get_required(game_version: String) -> u32 {
 #[tauri::command]
 async fn java_find(major_version: u32) -> Result<java::JavaInfo, String> {
     if let Some(exe) = java::find_system_java(major_version) {
-        let major = java::validate_java_executable(&exe, major_version).unwrap_or(major_version);
-        return Ok(java::JavaInfo { path: exe.to_string_lossy().to_string(), major, is_valid: true });
+        let (major, is_valid) = match java::validate_java_executable(&exe, major_version) {
+            Ok(m) => (m, true),
+            Err(_) => (major_version, false),
+        };
+        return Ok(java::JavaInfo { path: exe.to_string_lossy().to_string(), major, is_valid });
     }
     if let Some(exe) = java::find_bundled_java(major_version) {
-        let major = java::validate_java_executable(&exe, major_version).unwrap_or(major_version);
-        return Ok(java::JavaInfo { path: exe.to_string_lossy().to_string(), major, is_valid: true });
+        let (major, is_valid) = match java::validate_java_executable(&exe, major_version) {
+            Ok(m) => (m, true),
+            Err(_) => (major_version, false),
+        };
+        return Ok(java::JavaInfo { path: exe.to_string_lossy().to_string(), major, is_valid });
     }
     Err(format!("No hay un Java {major_version}+ disponible"))
 }
@@ -255,8 +264,11 @@ async fn java_install(
         let _ = handle.emit("java/progress", status);
     })
     .await?;
-    let major = java::validate_java_executable(&exe, major_version).unwrap_or(major_version);
-    Ok(java::JavaInfo { path: exe.to_string_lossy().to_string(), major, is_valid: true })
+    let (major, is_valid) = match java::validate_java_executable(&exe, major_version) {
+        Ok(m) => (m, true),
+        Err(_) => (major_version, false),
+    };
+    Ok(java::JavaInfo { path: exe.to_string_lossy().to_string(), major, is_valid })
 }
 
 #[tauri::command]
@@ -645,6 +657,7 @@ async fn launch_game(
     name: String,
     java_path: String,
 ) -> Result<u32, String> {
+    let java_path = java::normalize_java_path(&java_path);
     let mut store = config::AccountStore::load();
     let account = if store.mode == "offline" && !store.offline_username.trim().is_empty() {
         return Err("Inicia sesión con Microsoft para jugar: el modo No premium está deshabilitado por la whitelist.".to_string());

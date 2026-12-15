@@ -836,6 +836,7 @@ pub async fn launch_minecraft(
         }
     }
 
+    let exe_label = command[0].clone();
     let mut cmd = Command::new(&command[0]);
     cmd.args(&command[1..])
         .current_dir(&instance_dir)
@@ -845,7 +846,7 @@ pub async fn launch_minecraft(
     cmd.creation_flags(0x0800_0000); // CREATE_NO_WINDOW: sin ventana de consola
     let mut child = cmd
         .spawn()
-        .map_err(|e| format!("error al lanzar el juego: {e}"))?;
+        .map_err(|e| format!("error al lanzar el juego ({exe_label}): {e}"))?;
 
     let pid = child.id();
 

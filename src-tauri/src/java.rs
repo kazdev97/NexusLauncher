@@ -127,6 +127,16 @@ fn extra_search_directories() -> Vec<PathBuf> {
     }
     dirs
 }
+pub fn normalize_java_path(p: &str) -> String {
+    let path = Path::new(p);
+    if path.is_dir() {
+        if let Some(exe) = java_executable_in_dir(path) {
+            return exe.to_string_lossy().to_string();
+        }
+    }
+    p.to_string()
+}
+
 fn java_executable_in_dir(dir: &Path) -> Option<PathBuf> {
     let bin = dir.join("bin");
     let candidates = if cfg!(target_os = "windows") {
@@ -278,7 +288,7 @@ pub fn find_system_java(min_major: u32) -> Option<PathBuf> {
             }
         }
     }
-    candidates.sort_by(|a, b| b.0.cmp(&a.0));
+    candidates.sort_by_key(|c| if c.0 == 0 { u32::MAX } else { c.0 });
     candidates.into_iter().next().map(|(_, exe)| exe)
 }
 
@@ -490,7 +500,22 @@ pub async fn ensure_java(
         return Ok(exe);
     }
     if let Some(exe) = find_system_java(required) {
-        return Ok(exe);
+        let actual = validate_java_executable(&exe, required).unwrap_or(required);
+        if actual == required {
+            return Ok(exe);
+        }
+        on_status(format!(
+            "Java {actual} del sistema no es el {required} requerido; descargando el exacto..."
+        ));
+        match install_adoptium(required, on_status).await {
+            Ok(bundled) => return Ok(bundled),
+            Err(e) => {
+                on_status(format!(
+                    "No se pudo descargar Java {required} ({e}); usando el del sistema ({actual})"
+                ));
+                return Ok(exe);
+            }
+        }
     }
     install_adoptium(required, on_status).await
 }
